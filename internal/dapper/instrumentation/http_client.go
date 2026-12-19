@@ -8,7 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dexisback/dappper/internal/dapper/trace"
+	dapperruntime "github.com/dexisback/dappper/internal/dapper/runtime"
+	trace "github.com/dexisback/dappper/internal/dapper/trace"
 )
 
 type traceContextKey struct{}
