@@ -36,3 +36,16 @@ about the http_client and the http_server:
 -> The storage/query layer combines records sharing the same span identity and reconstructs the distributed trace using ParentID.
 
 ---
+
+
+note: why do we convert traceID in collector/sampler to 8 bytes before hashing? because hash functions operate on bytes, not directly go integers
+
+also, in the same file, 
+Why hash instead of generating a random number?
+Because we want deterministic sampling.
+If we generated a random number every time ShouldCollect() was called, the same trace could be sampled differently across different calls.
+hashing would solve this
+
+The same input always produces the same hash.
+
+This is particularly useful in distributed tracing because different services processing the same trace can independently arrive at the same sampling decision.
