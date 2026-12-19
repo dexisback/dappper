@@ -12,8 +12,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/dexixback/dapper/internal/dapper/depot"
-	"github.com/dexixback/dapper/internal/dapper/trace"
+	"github.com/dexisback/dappper/internal/dapper/depot"
+	"github.com/dexisback/dappper/internal/dapper/trace"
 )
 
 // retrieves and assembles distributed traces
