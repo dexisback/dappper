@@ -21,6 +21,7 @@ type Writer struct {
 
 	mu     sync.Mutex
 	closed bool
+	errMu  sync.Mutex
 	err    error
 }
 
@@ -56,9 +57,12 @@ func (w *Writer) WriteSpan(span *trace.Span) error {
 	if w.closed {
 		return errors.New("writer is closed")
 	}
+	w.errMu.Lock()
+	err := w.err
+	w.errMu.Unlock()
 
-	if w.err != nil {
-		return w.err
+	if err != nil {
+		return err
 	}
 
 	w.queue <- span
@@ -76,9 +80,8 @@ func (w *Writer) Close() error {
 	w.mu.Unlock()
 
 	<-w.done
-
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	w.errMu.Lock()
+	defer w.errMu.Unlock()
 
 	return w.err
 }
@@ -90,22 +93,22 @@ func (w *Writer) writeLoop() {
 	encoder := json.NewEncoder(w.out)
 
 	for span := range w.queue {
-		w.mu.Lock()
+		w.errMu.Lock()
 		writeErr := w.err
-		w.mu.Unlock()
+		w.errMu.Unlock()
 
 		if writeErr != nil {
 			continue
 		}
 
-		if err := encoder.Encode(span); err != nil {
-			w.mu.Lock()
+		if err := encoder.Encode(ToRecord(span)); err != nil {
+			w.errMu.Lock()
 
 			if w.err == nil {
 				w.err = err
 			}
 
-			w.mu.Unlock()
+			w.errMu.Unlock()
 		}
 	}
 }
