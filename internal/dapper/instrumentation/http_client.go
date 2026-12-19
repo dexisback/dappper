@@ -1,5 +1,12 @@
 //instruments outgoing http calls using go's http.RoundTripper interface:
 
+//read current trace context from the request contex t
+//create a child span representing the rpc
+//record client send
+//inject the new span's context into http headers
+//execute the http request -> record Client recv and end the span
+//pass the `recv` to an ongoing recorder
+
 package instrumentation
 
 import (
@@ -33,7 +40,7 @@ type TracingTransport struct {
 	OnSpan func(*trace.Span) //OnSpan receives completed spans that should be recorded
 }
 
-// create an http transaport with tracing enabled:
+// create an http transport with tracing enabled:
 func NewTracingTransport(
 	base http.RoundTripper,
 	tracer *dapperruntime.Tracer,
