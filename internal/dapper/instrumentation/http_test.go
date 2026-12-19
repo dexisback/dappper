@@ -1,0 +1,164 @@
+//testing a complete http request through both instrumentation layers:
+
+// clietn creates an rpc span -> client injects trace context into headers -> server extracts that context -> server records its events against the same span ID -> both sides emit their partial span records
+package instrumentation
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	dapperruntime "github.com/dexisback/dappper/internal/dapper/runtime"
+	"github.com/dexisback/dappper/internal/dapper/trace"
+)
+
+func TestTraceContextPropagation(t *testing.T) {
+	expected := trace.Context{
+		TraceID: 12345,
+		SpanID:  67890,
+		Sampled: true,
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+
+	Inject(expected, req)
+
+	actual, err := Extract(req)
+	if err != nil {
+		t.Fatalf("Extract() error = %v", err)
+	}
+
+	if actual != expected {
+		t.Fatalf("Extract() = %+v, want %+v", actual, expected)
+	}
+}
+
+func TestClientServerTracing(t *testing.T) {
+	tracer := dapperruntime.NewTracer()
+
+	var clientSpan *trace.Span
+	var serverSpan *trace.Span
+
+	// The server records its partial RPC span.
+	middleware := &TracingMiddleware{
+		OnSpan: func(span *trace.Span) {
+			serverSpan = span
+		},
+	}
+
+	handler := middleware.Middleware(http.HandlerFunc(
+		func(w http.ResponseWriter, req *http.Request) {
+			// Verify that the server can access the propagated context.
+			ctx, ok := TraceContextFromContext(req.Context())
+			if !ok {
+				t.Error("server request has no trace context")
+			}
+
+			if ctx.TraceID == 0 || ctx.SpanID == 0 {
+				t.Error("server received invalid trace context")
+			}
+
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, "ok")
+		},
+	))
+
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	// The client records its partial RPC span.
+	transport := NewTracingTransport(
+		http.DefaultTransport,
+		tracer,
+		func(span *trace.Span) {
+			clientSpan = span
+		},
+	)
+
+	client := &http.Client{
+		Transport: transport,
+	}
+
+	parent := trace.Context{
+		TraceID: 111,
+		SpanID:  222,
+		Sampled: true,
+	}
+
+	req := httptest.NewRequest(http.MethodGet, server.URL, nil)
+	req = req.WithContext(WithTraceContext(req.Context(), parent))
+
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("client.Do() error = %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	if clientSpan == nil {
+		t.Fatal("client span was not recorded")
+	}
+
+	if serverSpan == nil {
+		t.Fatal("server span was not recorded")
+	}
+
+	// Both processes must refer to the same logical RPC span.
+	if clientSpan.TraceID != serverSpan.TraceID {
+		t.Errorf("trace IDs differ: client=%d server=%d",
+			clientSpan.TraceID, serverSpan.TraceID)
+	}
+
+	if clientSpan.SpanID != serverSpan.SpanID {
+		t.Errorf("span IDs differ: client=%d server=%d",
+			clientSpan.SpanID, serverSpan.SpanID)
+	}
+
+	if clientSpan.ParentID == nil {
+		t.Error("client span has no parent ID")
+	}
+
+	if len(clientSpan.Annotations) != 2 {
+		t.Errorf("client annotations = %d, want 2",
+			len(clientSpan.Annotations))
+	}
+
+	if len(serverSpan.Annotations) != 2 {
+		t.Errorf("server annotations = %d, want 2",
+			len(serverSpan.Annotations))
+	}
+}
+
+func TestUntracedRequest(t *testing.T) {
+	called := false
+
+	middleware := &TracingMiddleware{
+		OnSpan: func(*trace.Span) {
+			t.Error("unexpected span recorded for untraced request")
+		},
+	}
+
+	handler := middleware.Middleware(http.HandlerFunc(
+		func(w http.ResponseWriter, req *http.Request) {
+			called = true
+			w.WriteHeader(http.StatusOK)
+		},
+	))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	recorder := httptest.NewRecorder()
+
+	handler.ServeHTTP(recorder, req)
+
+	if !called {
+		t.Error("handler was not called")
+	}
+
+	if recorder.Code != http.StatusOK {
+		t.Errorf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+}
