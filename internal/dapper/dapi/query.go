@@ -1,4 +1,10 @@
-//retrieves and assembles distributed traces from the depot
+// query.go is the entry point for retrieving a complete distributed trace from storage.
+//
+// e.g. dashboard asks for trace 12345:
+// 1. receive traceID 12345
+// 2. ask depot for every span with that traceID
+// 3. convert each stored SpanRecord into an in-memory trace.Span
+// 4. bundle spans into one trace.Trace and return to caller
 
 package dapi
 

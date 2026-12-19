@@ -105,6 +105,45 @@ func (d *SQLiteDepot) Store(ctx context.Context, records []recording.SpanRecord)
 	return nil
 }
 
+// read side of the depot -- retrieves every stored span belonging to a trace
+func (d *SQLiteDepot) GetTrace(
+	ctx context.Context,
+	traceID uint64,
+) ([]recording.SpanRecord, error) {
+	rows, err := d.db.QueryContext(
+		ctx,
+		`SELECT payload FROM spans WHERE trace_id = ?`,
+		strconv.FormatUint(traceID, 10),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query trace spans: %w", err)
+	}
+	defer rows.Close()
+
+	records := make([]recording.SpanRecord, 0)
+
+	for rows.Next() {
+		var payload []byte
+
+		if err := rows.Scan(&payload); err != nil {
+			return nil, fmt.Errorf("scan span record: %w", err)
+		}
+
+		var record recording.SpanRecord
+		if err := json.Unmarshal(payload, &record); err != nil {
+			return nil, fmt.Errorf("decode span record: %w", err)
+		}
+
+		records = append(records, record)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate span records: %w", err)
+	}
+
+	return records, nil
+}
+
 func mergeRecords(existing, incoming recording.SpanRecord) recording.SpanRecord {
 
 	if existing.StartTime.IsZero() ||
@@ -147,9 +186,18 @@ func mergeRecords(existing, incoming recording.SpanRecord) recording.SpanRecord 
 }
 
 var _ Depot = (*SQLiteDepot)(nil) //compile time check that SQLiteDepot implements depot interface
+var _ Reader = (*SQLiteDepot)(nil) //compile time check that SQLiteDepot implements read interface
 
 var _ time.Time
 
 //Why IDs are stored as TEXT: Go's uint64 can exceed SQLite's signed 64-bit integer range. Converting IDs to decimal strings avoids overflow.
 
 //Why merge partial records: An RPC's client and server sides can independently record annotations for the same logical span. The depot combines them using their shared IDs.
+
+//retrieval path:
+//ui/api requests trace id
+//queryservice.gettrace() calls depot.gettrace()
+//sqlitedepot.gettrace() fetches matching rows
+//json payloads become spanrecords
+//query.go converts to trace.span
+//caller receives trace.trace
