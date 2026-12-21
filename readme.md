@@ -49,3 +49,6 @@ hashing would solve this
 The same input always produces the same hash.
 
 This is particularly useful in distributed tracing because different services processing the same trace can independently arrive at the same sampling decision.
+
+
+---

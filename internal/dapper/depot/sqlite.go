@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dexisback/dappper/internal/dapper/dapi"
 	"github.com/dexisback/dappper/internal/dapper/recording"
 )
 
@@ -185,7 +186,7 @@ func mergeRecords(existing, incoming recording.SpanRecord) recording.SpanRecord 
 	return existing
 }
 
-var _ Depot = (*SQLiteDepot)(nil) //compile time check that SQLiteDepot implements depot interface
+var _ Depot = (*SQLiteDepot)(nil)  //compile time check that SQLiteDepot implements depot interface
 var _ Reader = (*SQLiteDepot)(nil) //compile time check that SQLiteDepot implements read interface
 
 var _ time.Time
@@ -201,3 +202,60 @@ var _ time.Time
 //json payloads become spanrecords
 //query.go converts to trace.span
 //caller receives trace.trace
+
+func (d *SQLiteDepot) FindSpans(
+	ctx context.Context,
+	start time.Time,
+	end time.Time,
+	limit int,
+) ([]recording.SpanRecord, error) {
+	if !start.Before(end) {
+		return nil, errors.New("start time must be before end time")
+	}
+
+	if limit <= 0 {
+		return nil, errors.New("limit must be greater than zero")
+	}
+
+	rows, err := d.db.QueryContext(ctx, `
+		SELECT payload
+		FROM spans
+		WHERE json_extract(payload, '$.start_time') <= ?
+		  AND json_extract(payload, '$.end_time') >= ?
+		ORDER BY json_extract(payload, '$.start_time') DESC
+		LIMIT ?
+	`,
+		end.Format(time.RFC3339Nano),
+		start.Format(time.RFC3339Nano),
+		limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query spans by time range: %w", err)
+	}
+	defer rows.Close()
+
+	records := make([]recording.SpanRecord, 0)
+
+	for rows.Next() {
+		var payload []byte
+
+		if err := rows.Scan(&payload); err != nil {
+			return nil, fmt.Errorf("scan span payload: %w", err)
+		}
+
+		var record recording.SpanRecord
+		if err := json.Unmarshal(payload, &record); err != nil {
+			return nil, fmt.Errorf("decode span record: %w", err)
+		}
+
+		records = append(records, record)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate span records: %w", err)
+	}
+
+	return records, nil
+}
+
+var _ dapi.SpanFinder = (*SQLiteDepot)(nil)
