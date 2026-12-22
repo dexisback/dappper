@@ -15,8 +15,9 @@ import (
 
 // writer asynchronously writes completed spans to a local log:
 type Writer struct {
-	out   io.Writer
-	queue chan *trace.Span
+	out io.Writer
+	// queue chan *trace.Span
+	queue chan SpanRecord
 	done  chan struct{}
 
 	mu     sync.Mutex
@@ -37,7 +38,7 @@ func NewWriter(out io.Writer, bufferSize int) (*Writer, error) {
 
 	w := &Writer{
 		out:   out,
-		queue: make(chan *trace.Span, bufferSize),
+		queue: make(chan SpanRecord, bufferSize),
 		done:  make(chan struct{}),
 	}
 
@@ -65,7 +66,7 @@ func (w *Writer) WriteSpan(span *trace.Span) error {
 		return err
 	}
 
-	w.queue <- span
+	w.queue <- ToRecord(span)
 	return nil
 }
 
@@ -101,7 +102,7 @@ func (w *Writer) writeLoop() {
 			continue
 		}
 
-		if err := encoder.Encode(ToRecord(span)); err != nil {
+		if err := encoder.Encode(span); err != nil {
 			w.errMu.Lock()
 
 			if w.err == nil {
@@ -112,5 +113,3 @@ func (w *Writer) writeLoop() {
 		}
 	}
 }
-
-//NOTE/TODO🥰🥰🥰: this currently queues span pointers. The caller must not mutate a span after passing it to WriteSpan. We'll enforce a safer ownership boundary when we integrate the recorder.
