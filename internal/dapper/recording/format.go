@@ -24,10 +24,35 @@ type SpanRecord struct {
 
 // converter -- converts an in memory span into a serialisable record
 func ToRecord(span *trace.Span) SpanRecord {
+	if span == nil {
+		return SpanRecord{}
+	}
+	//deep copy the parentID :
+	var parentID *uint64
+	if span.ParentID != nil {
+		id := *span.ParentID
+		parentID = &id
+	}
+	//deep copy annotations and their fields;
+	annotations := make([]trace.Annotation, len(span.Annotations))
+
+	for i, annotation := range span.Annotations {
+		fields := make(map[string]string, len(annotation.Fields))
+
+		for key, value := range annotation.Fields {
+			fields[key] = value
+		}
+
+		annotations[i] = trace.Annotation{
+			Timestamp: annotation.Timestamp,
+			Message:   annotation.Message,
+			Fields:    fields,
+		}
+	}
 	return SpanRecord{
 		TraceID:     span.TraceID,
 		SpanID:      span.SpanID,
-		ParentID:    span.ParentID,
+		ParentID:    parentID,
 		Name:        span.Name,
 		StartTime:   span.StartTime,
 		EndTime:     span.EndTime,
