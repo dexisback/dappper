@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +16,6 @@ import (
 	"github.com/dexisback/dappper/internal/dapper/trace"
 )
 
-// NEW: fakeReader replaces the actual depot.Reader dependency.
 type fakeReader struct {
 	records []recording.SpanRecord
 	err     error
@@ -28,7 +28,6 @@ func (f *fakeReader) GetTrace(
 	return f.records, f.err
 }
 
-// NEW: fakeFinder replaces the actual SpanFinder dependency.
 type fakeFinder struct {
 	records []recording.SpanRecord
 	err     error
@@ -42,7 +41,6 @@ func (f *fakeFinder) FindSpans(
 	return f.records, f.err
 }
 
-// NEW: newTestHandler constructs the real handler with fake dependencies.
 func newTestHandler(
 	t *testing.T,
 	reader *fakeReader,
@@ -68,7 +66,6 @@ func newTestHandler(
 	return handler
 }
 
-// NEW: TestGetTrace verifies successful trace retrieval.
 func TestGetTrace(t *testing.T) {
 	reader := &fakeReader{
 		records: []recording.SpanRecord{
@@ -117,7 +114,6 @@ func TestGetTrace(t *testing.T) {
 	}
 }
 
-// NEW: TestGetTraceInvalidID verifies malformed IDs are rejected.
 func TestGetTraceInvalidID(t *testing.T) {
 	handler := newTestHandler(t, &fakeReader{}, &fakeFinder{})
 
@@ -134,7 +130,6 @@ func TestGetTraceInvalidID(t *testing.T) {
 	}
 }
 
-// NEW: TestGetTraceStorageError verifies storage failures become HTTP 500.
 func TestGetTraceStorageError(t *testing.T) {
 	reader := &fakeReader{
 		err: errors.New("storage unavailable"),
@@ -159,7 +154,6 @@ func TestGetTraceStorageError(t *testing.T) {
 	}
 }
 
-// NEW: TestFindTraces verifies successful time-range discovery.
 func TestFindTraces(t *testing.T) {
 	start := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
 	end := start.Add(time.Hour)
@@ -229,7 +223,6 @@ func TestFindTraces(t *testing.T) {
 	}
 }
 
-// NEW: TestFindTracesInvalidParameters checks request validation.
 func TestFindTracesInvalidParameters(t *testing.T) {
 	tests := []struct {
 		name string
@@ -280,7 +273,6 @@ func TestFindTracesInvalidParameters(t *testing.T) {
 	}
 }
 
-// NEW: TestFindTracesStorageError verifies discovery failures become HTTP 500.
 func TestFindTracesStorageError(t *testing.T) {
 	finder := &fakeFinder{
 		err: errors.New("storage unavailable"),
@@ -313,7 +305,6 @@ func TestFindTracesStorageError(t *testing.T) {
 	}
 }
 
-// NEW: TestFindTracesDefaultLimit verifies the endpoint works without an explicit limit.
 func TestFindTracesDefaultLimit(t *testing.T) {
 	handler := newTestHandler(t, &fakeReader{}, &fakeFinder{})
 
@@ -338,7 +329,6 @@ func TestFindTracesDefaultLimit(t *testing.T) {
 	}
 }
 
-// NEW: TestFindTracesRejectsNegativeLimit verifies negative limits are rejected.
 func TestFindTracesRejectsNegativeLimit(t *testing.T) {
 	handler := newTestHandler(t, &fakeReader{}, &fakeFinder{})
 
@@ -362,5 +352,46 @@ func TestFindTracesRejectsNegativeLimit(t *testing.T) {
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	}
+}
+
+func TestServeUI(t *testing.T) {
+	handler := newTestHandler(t, &fakeReader{}, &fakeFinder{})
+
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, rec.Code)
+	}
+
+	contentType := rec.Header().Get("Content-Type")
+	if contentType != "text/html; charset=utf-8" {
+		t.Errorf("unexpected content type: %s", contentType)
+	}
+
+	if !strings.Contains(rec.Body.String(), "Dapper Trace Viewer") {
+		t.Error("expected dashboard HTML in response")
+	}
+}
+
+func TestServeUIRejectsUnknownPath(t *testing.T) {
+	handler := newTestHandler(t, &fakeReader{}, &fakeFinder{})
+
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/unknown", nil)
+	rec := httptest.NewRecorder()
+
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected status %d, got %d", http.StatusNotFound, rec.Code)
 	}
 }
