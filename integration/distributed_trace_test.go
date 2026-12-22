@@ -1,4 +1,4 @@
-// NEW: End-to-end distributed tracing integration test across all five services and the Dapper pipeline.
+// End-to-end distributed tracing integration test across all five services and the Dapper pipeline.
 package integration
 
 import (
