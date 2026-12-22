@@ -229,3 +229,89 @@ func TestSQLiteDepotRespectsCancelledContext(t *testing.T) {
 		t.Fatal("expected error for cancelled context")
 	}
 }
+
+func TestSQLiteDepotFindSpansReturnsCompleteTracesAndNormalizesTime(t *testing.T) {
+	_, d := newTestDepot(t)
+
+	// Whole-second UTC start vs fractional-second query bound and non-UTC timezone.
+	base := time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC)
+	ist := time.FixedZone("IST", 5*3600+30*60)
+
+	records := []recording.SpanRecord{
+		// Trace 100 (older): 2 spans
+		{
+			TraceID:   100,
+			SpanID:    1,
+			Name:      "root",
+			StartTime: base,
+			EndTime:   base.Add(200 * time.Millisecond),
+		},
+		{
+			TraceID:   100,
+			SpanID:    2,
+			Name:      "child",
+			StartTime: base.Add(10 * time.Millisecond),
+			EndTime:   base.Add(100 * time.Millisecond),
+		},
+		// Trace 200 (newer): 3 spans, including sub-millisecond difference
+		{
+			TraceID:   200,
+			SpanID:    1,
+			Name:      "root",
+			StartTime: base.Add(300*time.Millisecond + 100*time.Microsecond),
+			EndTime:   base.Add(600 * time.Millisecond),
+		},
+		{
+			TraceID:   200,
+			SpanID:    2,
+			Name:      "child-a",
+			StartTime: base.Add(350 * time.Millisecond),
+			EndTime:   base.Add(450 * time.Millisecond),
+		},
+		{
+			TraceID:   200,
+			SpanID:    3,
+			Name:      "child-b",
+			StartTime: base.Add(460 * time.Millisecond),
+			EndTime:   time.Time{}, // partial span without EndTime
+		},
+	}
+
+	if err := d.Store(context.Background(), records); err != nil {
+		t.Fatalf("store records: %v", err)
+	}
+
+	// Query up to trace limit=1 using IST timezone; should return all 3 spans of newest trace 200.
+	found, err := d.FindSpans(
+		context.Background(),
+		base.In(ist),
+		base.Add(500*time.Millisecond).In(ist),
+		1,
+	)
+	if err != nil {
+		t.Fatalf("find spans: %v", err)
+	}
+
+	if len(found) != 3 {
+		t.Fatalf("expected all 3 spans of newest trace 200, got %d", len(found))
+	}
+	for _, rec := range found {
+		if rec.TraceID != 200 {
+			t.Fatalf("expected trace 200, got %d", rec.TraceID)
+		}
+	}
+
+	// Whole-second start boundary should match fractional end bound (04:00:00Z <= 04:00:00.050Z).
+	foundEarly, err := d.FindSpans(
+		context.Background(),
+		base,
+		base.Add(50*time.Millisecond),
+		10,
+	)
+	if err != nil {
+		t.Fatalf("find early spans: %v", err)
+	}
+	if len(foundEarly) != 2 {
+		t.Fatalf("expected both spans of trace 100, got %d", len(foundEarly))
+	}
+}

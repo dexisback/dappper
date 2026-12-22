@@ -14,12 +14,12 @@ var _ SpanFinder = (*depot.SQLiteDepot)(nil)
 
 // mock implementation of SpanFinder
 type mockSpanFinder struct {
-	records   []recording.SpanRecord
-	err       error
-	called    bool
-	gotStart  time.Time
-	gotEnd    time.Time
-	gotLimit  int
+	records  []recording.SpanRecord
+	err      error
+	called   bool
+	gotStart time.Time
+	gotEnd   time.Time
+	gotLimit int
 }
 
 func (m *mockSpanFinder) FindSpans(

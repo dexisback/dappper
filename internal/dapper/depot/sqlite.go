@@ -11,9 +11,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dexisback/dappper/internal/dapper/dapi"
 	"github.com/dexisback/dappper/internal/dapper/recording"
 )
+
+const utcNanoLayout = "2006-01-02T15:04:05.000000000Z"
 
 type SQLiteDepot struct {
 	db *sql.DB
@@ -28,6 +29,8 @@ func NewSQLiteDepot(db *sql.DB) (*SQLiteDepot, error) {
 		CREATE TABLE IF NOT EXISTS spans (
 			trace_id TEXT NOT NULL,
 			span_id TEXT NOT NULL,
+			start_utc TEXT,
+			end_utc TEXT,
 			payload BLOB NOT NULL,
 			PRIMARY KEY (trace_id, span_id)
 		);
@@ -35,6 +38,10 @@ func NewSQLiteDepot(db *sql.DB) (*SQLiteDepot, error) {
 
 	if _, err := db.Exec(schema); err != nil {
 		return nil, fmt.Errorf("initialize depot schema: %w", err)
+	}
+
+	if err := ensureTimeColumns(db); err != nil {
+		return nil, err
 	}
 
 	return &SQLiteDepot{db: db}, nil
@@ -88,11 +95,14 @@ func (d *SQLiteDepot) Store(ctx context.Context, records []recording.SpanRecord)
 
 		//insert new spans or replace the payload of an existing span
 		_, err = tx.ExecContext(ctx, `
-			INSERT INTO spans (trace_id, span_id, payload)
-			VALUES (?, ?, ?)
+			INSERT INTO spans (trace_id, span_id, start_utc, end_utc, payload)
+			VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT(trace_id, span_id)
-			DO UPDATE SET payload = excluded.payload
-		`, traceID, spanID, encoded)
+			DO UPDATE SET
+				start_utc = excluded.start_utc,
+				end_utc = excluded.end_utc,
+				payload = excluded.payload
+		`, traceID, spanID, formatTimeUTC(incoming.StartTime), formatTimeUTC(incoming.EndTime), encoded)
 
 		if err != nil {
 			return fmt.Errorf("persist span: %w", err)
@@ -189,8 +199,6 @@ func mergeRecords(existing, incoming recording.SpanRecord) recording.SpanRecord 
 var _ Depot = (*SQLiteDepot)(nil)  //compile time check that SQLiteDepot implements depot interface
 var _ Reader = (*SQLiteDepot)(nil) //compile time check that SQLiteDepot implements read interface
 
-var _ time.Time
-
 //Why IDs are stored as TEXT: Go's uint64 can exceed SQLite's signed 64-bit integer range. Converting IDs to decimal strings avoids overflow.
 
 //Why merge partial records: An RPC's client and server sides can independently record annotations for the same logical span. The depot combines them using their shared IDs.
@@ -209,6 +217,10 @@ func (d *SQLiteDepot) FindSpans(
 	end time.Time,
 	limit int,
 ) ([]recording.SpanRecord, error) {
+	if start.IsZero() || end.IsZero() {
+		return nil, errors.New("start and end times are required")
+	}
+
 	if !start.Before(end) {
 		return nil, errors.New("start time must be before end time")
 	}
@@ -220,13 +232,24 @@ func (d *SQLiteDepot) FindSpans(
 	rows, err := d.db.QueryContext(ctx, `
 		SELECT payload
 		FROM spans
-		WHERE json_extract(payload, '$.start_time') <= ?
-		  AND json_extract(payload, '$.end_time') >= ?
-		ORDER BY json_extract(payload, '$.start_time') DESC
-		LIMIT ?
+		WHERE trace_id IN (
+			SELECT trace_id
+			FROM spans
+			GROUP BY trace_id
+			HAVING MAX(
+				CASE
+					WHEN COALESCE(start_utc, end_utc) <= ?
+					 AND COALESCE(end_utc, start_utc) >= ?
+					THEN 1
+					ELSE 0
+				END
+			) = 1
+			ORDER BY COALESCE(MIN(start_utc), MIN(end_utc)) DESC, LENGTH(trace_id) DESC, trace_id DESC
+			LIMIT ?
+		)
 	`,
-		end.Format(time.RFC3339Nano),
-		start.Format(time.RFC3339Nano),
+		end.UTC().Format(utcNanoLayout),
+		start.UTC().Format(utcNanoLayout),
 		limit,
 	)
 	if err != nil {
@@ -258,4 +281,129 @@ func (d *SQLiteDepot) FindSpans(
 	return records, nil
 }
 
-var _ dapi.SpanFinder = (*SQLiteDepot)(nil)
+func formatTimeUTC(t time.Time) sql.NullString {
+	if t.IsZero() {
+		return sql.NullString{}
+	}
+
+	return sql.NullString{
+		String: t.UTC().Format(utcNanoLayout),
+		Valid:  true,
+	}
+}
+
+func ensureTimeColumns(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(spans)`)
+	if err != nil {
+		return fmt.Errorf("inspect depot schema: %w", err)
+	}
+	defer rows.Close()
+
+	hasStartUTC := false
+	hasEndUTC := false
+
+	for rows.Next() {
+		var (
+			cid        int
+			name       string
+			colType    string
+			notNull    int
+			defaultVal sql.NullString
+			pk         int
+		)
+
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &defaultVal, &pk); err != nil {
+			return fmt.Errorf("scan depot schema: %w", err)
+		}
+
+		switch name {
+		case "start_utc":
+			hasStartUTC = true
+		case "end_utc":
+			hasEndUTC = true
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate depot schema: %w", err)
+	}
+
+	if !hasStartUTC {
+		if _, err := db.Exec(`ALTER TABLE spans ADD COLUMN start_utc TEXT`); err != nil {
+			return fmt.Errorf("add start_utc column: %w", err)
+		}
+	}
+
+	if !hasEndUTC {
+		if _, err := db.Exec(`ALTER TABLE spans ADD COLUMN end_utc TEXT`); err != nil {
+			return fmt.Errorf("add end_utc column: %w", err)
+		}
+	}
+
+	if !hasStartUTC || !hasEndUTC {
+		if err := backfillTimeColumns(db); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func backfillTimeColumns(db *sql.DB) error {
+	rows, err := db.Query(`SELECT trace_id, span_id, payload FROM spans WHERE start_utc IS NULL OR end_utc IS NULL`)
+	if err != nil {
+		return fmt.Errorf("query spans for time backfill: %w", err)
+	}
+
+	type rowData struct {
+		traceID  string
+		spanID   string
+		startUTC sql.NullString
+		endUTC   sql.NullString
+	}
+
+	var updates []rowData
+
+	for rows.Next() {
+		var traceID, spanID string
+		var payload []byte
+
+		if err := rows.Scan(&traceID, &spanID, &payload); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan span for time backfill: %w", err)
+		}
+
+		var record recording.SpanRecord
+		if err := json.Unmarshal(payload, &record); err != nil {
+			rows.Close()
+			return fmt.Errorf("decode span for time backfill: %w", err)
+		}
+
+		updates = append(updates, rowData{
+			traceID:  traceID,
+			spanID:   spanID,
+			startUTC: formatTimeUTC(record.StartTime),
+			endUTC:   formatTimeUTC(record.EndTime),
+		})
+	}
+
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("iterate spans for time backfill: %w", err)
+	}
+	rows.Close()
+
+	for _, u := range updates {
+		if _, err := db.Exec(
+			`UPDATE spans SET start_utc = ?, end_utc = ? WHERE trace_id = ? AND span_id = ?`,
+			u.startUTC,
+			u.endUTC,
+			u.traceID,
+			u.spanID,
+		); err != nil {
+			return fmt.Errorf("backfill span times: %w", err)
+		}
+	}
+
+	return nil
+}

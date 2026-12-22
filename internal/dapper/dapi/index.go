@@ -12,7 +12,7 @@ import (
 	"github.com/dexisback/dappper/internal/dapper/recording"
 )
 
-// storage capability needed for trace discovery
+// storage capability needed for trace discovery; returns spans for up to limit matching traces
 type SpanFinder interface {
 	FindSpans(
 		ctx context.Context,
@@ -82,11 +82,11 @@ func (s *IndexService) FindTraces(
 			summaries[record.TraceID] = summary
 		}
 
-		if record.StartTime.Before(summary.StartTime) {
+		if summary.StartTime.IsZero() || (!record.StartTime.IsZero() && record.StartTime.Before(summary.StartTime)) {
 			summary.StartTime = record.StartTime
 		}
 
-		if record.EndTime.After(summary.EndTime) {
+		if summary.EndTime.IsZero() || (!record.EndTime.IsZero() && record.EndTime.After(summary.EndTime)) {
 			summary.EndTime = record.EndTime
 		}
 
@@ -100,8 +100,15 @@ func (s *IndexService) FindTraces(
 	}
 
 	sort.Slice(result, func(i, j int) bool {
+		if result[i].StartTime.Equal(result[j].StartTime) {
+			return result[i].TraceID > result[j].TraceID
+		}
 		return result[i].StartTime.After(result[j].StartTime)
 	})
+
+	if len(result) > limit {
+		result = result[:limit]
+	}
 
 	return result, nil
 }

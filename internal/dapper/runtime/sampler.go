@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"errors"
+	"math"
 	"math/rand/v2"
 )
 
@@ -10,7 +11,7 @@ type Sampler struct {
 }
 
 func NewSampler(probability float64) (*Sampler, error) {
-	if probability < 0 || probability > 1 {
+	if math.IsNaN(probability) || probability < 0 || probability > 1 {
 		return nil, errors.New("sampling probability must be between 0 and 1")
 	}
 
