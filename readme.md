@@ -56,3 +56,14 @@ This is particularly useful in distributed tracing because different services pr
 
 
 checkpoint 1
+
+---
+
+
+
+ui handler exposes:
+# retrieve a trace, for example:
+curl http://localhost:8080/api/traces/12345
+
+# discover traces from a time range:
+curl "http://localhost:8080/api/traces?start=2026-12-22T10:00:00Z&end=2026-12-22T11:00:00Z&limit=50"
