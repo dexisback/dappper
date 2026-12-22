@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath" // NEW: Create parent directories for the local trace log.
+	"path/filepath"
 	"syscall"
 	"time"
 

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes" // NEW: Send JSON bodies to workload endpoints in tests.
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,9 +9,11 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic" // NEW: Count real HTTP requests reaching test Gateway.
 	"testing"
 	"time"
 
+	"github.com/dexisback/dappper/internal/app/loadgen" // NEW: Decode workload responses.
 	"github.com/dexisback/dappper/internal/dapper/dapi"
 	"github.com/dexisback/dappper/internal/dapper/recording"
 	"github.com/dexisback/dappper/internal/dapper/trace"
@@ -393,5 +396,234 @@ func TestServeUIRejectsUnknownPath(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected status %d, got %d", http.StatusNotFound, rec.Code)
+	}
+}
+
+// NEW: Verify non-loopback gateway URLs are rejected so the dashboard cannot trigger arbitrary hosts.
+func TestWithGatewayURLRejectsNonLocalTargets(t *testing.T) {
+	query, _ := dapi.NewQueryService(&fakeReader{})
+	index, _ := dapi.NewIndexService(&fakeFinder{})
+
+	if _, err := NewHandler(query, index, WithGatewayURL("https://example.com")); err == nil {
+		t.Fatal("expected error for non-loopback gateway URL")
+	}
+
+	if _, err := NewHandler(query, index, WithGatewayURL("ftp://localhost:8080")); err == nil {
+		t.Fatal("expected error for non-http scheme")
+	}
+
+	h, err := NewHandler(query, index, WithGatewayURL("http://127.0.0.1:8080"))
+	if err != nil {
+		t.Fatalf("expected loopback URL to succeed: %v", err)
+	}
+	h.Close()
+}
+
+// NEW: Verify GET /api/config exposes system metadata and honest capability flags.
+func TestGetConfig(t *testing.T) {
+	query, _ := dapi.NewQueryService(&fakeReader{})
+	index, _ := dapi.NewIndexService(&fakeFinder{})
+
+	handler, err := NewHandler(
+		query,
+		index,
+		WithGatewayURL("http://127.0.0.1:18080"),
+		WithSystemConfig(SystemConfig{
+			QueryAddr:            "127.0.0.1:8086",
+			RuntimeSampleRate:    0.25,
+			CollectionSampleRate: 0.5,
+		}),
+	)
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	defer handler.Close()
+
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/config", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", rec.Code)
+	}
+
+	var cfg SystemConfig
+	if err := json.NewDecoder(rec.Body).Decode(&cfg); err != nil {
+		t.Fatalf("decode config: %v", err)
+	}
+
+	if cfg.GatewayURL != "http://127.0.0.1:18080" || cfg.RuntimeSampleRate != 0.25 || cfg.CollectionSampleRate != 0.5 {
+		t.Fatalf("unexpected config payload: %+v", cfg)
+	}
+
+	var hasImpl, hasUnimpl bool
+	for _, cap := range cfg.Capabilities {
+		if cap.Implemented {
+			hasImpl = true
+		} else {
+			hasUnimpl = true
+		}
+	}
+	if !hasImpl || !hasUnimpl {
+		t.Fatalf("expected both implemented and unimplemented capability entries, got %+v", cfg.Capabilities)
+	}
+}
+
+// NEW: Verify POST /api/workload/search executes real requests against Gateway and surfaces errors.
+func TestWorkloadSearchEndpoint(t *testing.T) {
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("q") == "fail" {
+			http.Error(w, "upstream failure", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":"P001","name":"Mechanical Keyboard"}]`))
+	}))
+	defer gw.Close()
+
+	query, _ := dapi.NewQueryService(&fakeReader{})
+	index, _ := dapi.NewIndexService(&fakeFinder{})
+
+	handler, err := NewHandler(query, index, WithGatewayURL(gw.URL), WithWorkloadClient(gw.Client()))
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	defer handler.Close()
+
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	// Empty query rejected with 400.
+	badReq := httptest.NewRequest(http.MethodPost, "/api/workload/search", bytes.NewBufferString(`{"query":"   "}`))
+	badRec := httptest.NewRecorder()
+	mux.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for blank query, got %d", badRec.Code)
+	}
+
+	// Valid search forwards to Gateway and returns SingleResult.
+	okReq := httptest.NewRequest(http.MethodPost, "/api/workload/search", bytes.NewBufferString(`{"query":"keyboard"}`))
+	okRec := httptest.NewRecorder()
+	mux.ServeHTTP(okRec, okReq)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", okRec.Code, okRec.Body.String())
+	}
+
+	var result loadgen.SingleResult
+	if err := json.NewDecoder(okRec.Body).Decode(&result); err != nil {
+		t.Fatalf("decode SingleResult: %v", err)
+	}
+	if result.StatusCode != http.StatusOK || result.ResultCount != 1 {
+		t.Fatalf("unexpected SingleResult: %+v", result)
+	}
+
+	// Upstream Gateway 502 surfaces as 502 with error payload.
+	failReq := httptest.NewRequest(http.MethodPost, "/api/workload/search", bytes.NewBufferString(`{"query":"fail"}`))
+	failRec := httptest.NewRecorder()
+	mux.ServeHTTP(failRec, failReq)
+	if failRec.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 when Gateway fails, got %d", failRec.Code)
+	}
+}
+
+// NEW: Verify starting, polling, rejecting overlapping starts, and stopping a workload job.
+func TestWorkloadStartStatusAndStop(t *testing.T) {
+	var hits atomic.Int32
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer gw.Close()
+
+	query, _ := dapi.NewQueryService(&fakeReader{})
+	index, _ := dapi.NewIndexService(&fakeFinder{})
+
+	handler, err := NewHandler(query, index, WithGatewayURL(gw.URL), WithWorkloadClient(gw.Client()))
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	defer handler.Close()
+
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	startBody := `{"mode":"sustained","queries":["keyboard","mouse"],"concurrency":2,"interval_ms":5,"sustained":true}`
+	startReq := httptest.NewRequest(http.MethodPost, "/api/workload/start", bytes.NewBufferString(startBody))
+	startRec := httptest.NewRecorder()
+	mux.ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202 Accepted, got %d: %s", startRec.Code, startRec.Body.String())
+	}
+
+	// Overlapping start returns 409 Conflict.
+	dupReq := httptest.NewRequest(http.MethodPost, "/api/workload/start", bytes.NewBufferString(`{"query":"keyboard","total_requests":2,"concurrency":1}`))
+	dupRec := httptest.NewRecorder()
+	mux.ServeHTTP(dupRec, dupReq)
+	if dupRec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict while job active, got %d", dupRec.Code)
+	}
+
+	deadline := time.Now().Add(time.Second)
+	for hits.Load() < 3 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	statusReq := httptest.NewRequest(http.MethodGet, "/api/workload/status", nil)
+	statusRec := httptest.NewRecorder()
+	mux.ServeHTTP(statusRec, statusReq)
+	if statusRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on status, got %d", statusRec.Code)
+	}
+	var snap loadgen.Snapshot
+	if err := json.NewDecoder(statusRec.Body).Decode(&snap); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if !snap.Active || snap.Sent < 3 {
+		t.Fatalf("unexpected live workload snapshot: %+v", snap)
+	}
+
+	stopReq := httptest.NewRequest(http.MethodPost, "/api/workload/stop", nil)
+	stopRec := httptest.NewRecorder()
+	mux.ServeHTTP(stopRec, stopReq)
+	if stopRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on stop, got %d", stopRec.Code)
+	}
+	var stopped loadgen.Snapshot
+	if err := json.NewDecoder(stopRec.Body).Decode(&stopped); err != nil {
+		t.Fatalf("decode stopped snapshot: %v", err)
+	}
+	if stopped.Active {
+		t.Fatalf("expected stopped snapshot to be inactive: %+v", stopped)
+	}
+}
+
+// NEW: Verify the embedded dashboard contains all interactive visualizer sections.
+func TestServeUIContainsInteractiveVisualizerSections(t *testing.T) {
+	handler := newTestHandler(t, &fakeReader{}, &fakeFinder{})
+
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	for _, needle := range []string{
+		"Workload Generator",
+		"Trace Explorer",
+		"Distributed Trace Visualization",
+		"Dapper System Overview",
+		"/api/workload/search",
+		"/api/workload/start",
+		"/api/workload/stop",
+		"/api/config",
+	} {
+		if !strings.Contains(body, needle) {
+			t.Errorf("expected HTML dashboard to contain %q", needle)
+		}
 	}
 }

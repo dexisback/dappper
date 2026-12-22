@@ -1,550 +1,2451 @@
-<!--lists traces within a time range, and gives the functionality to select a trace -> inspect its spans + parent-child relationships + timestamps + annotations-->
-
-
+<!-- CHANGED: Interactive Dapper distributed tracing visualizer, workload generator, and system overview in a single self-contained HTML file. -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dapper Trace Viewer</title>
-
-    <!-- Basic styling for the trace viewer. -->
     <style>
+        /* CHANGED: Light editorial charcoal-and-offwhite binary.so-inspired minimal observability theme. */
+        :root {
+            --bg: #f6f5f1;
+            --bg-elevated: #fbfaf7;
+            --bg-panel: #ffffff;
+            --bg-hover: #f0eee8;
+            --bg-active: #ebe7de;
+            --border: #e2dfd7;
+            --border-strong: #c9c4b8;
+            --text: #141413;
+            --text-muted: #575652;
+            --text-dim: #84817a;
+            --accent: #141413;
+            --accent-hover: #2c2b29;
+            --green: #15803d;
+            --amber: #b45309;
+            --red: #b91c1c;
+            --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            --sans: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            color-scheme: light;
+        }
+
         * {
             box-sizing: border-box;
         }
 
         body {
             margin: 0;
-            padding: 24px;
-            background: #101318;
-            color: #e5e7eb;
-            font-family: system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            font-family: var(--sans);
+            font-size: 13px;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
         }
 
-        header {
-            margin-bottom: 24px;
-        }
-
-        h1, h2, h3 {
-            margin-top: 0;
-        }
-
-        h1 {
-            font-size: 24px;
-        }
-
-        .muted {
-            color: #9ca3af;
-        }
-
-        .controls {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: end;
-            gap: 12px;
-            padding: 16px;
-            background: #1b2028;
-            border: 1px solid #303743;
-            border-radius: 8px;
-            margin-bottom: 24px;
-        }
-
-        .field {
+        .app-shell {
+            max-width: 1480px;
+            margin: 0 auto;
+            padding: 20px 24px 40px;
             display: flex;
             flex-direction: column;
+            gap: 16px;
+        }
+
+        /* Top bar */
+        .topbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 14px 18px;
+            background: var(--bg-panel);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .brand h1 {
+            margin: 0;
+            font-size: 17px;
+            font-weight: 700;
+            letter-spacing: -0.025em;
+            color: var(--text);
+        }
+
+        .brand-sub {
+            color: var(--text-muted);
+            font-size: 12px;
+        }
+
+        .topbar-metrics {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
             gap: 6px;
         }
 
-        label {
-            font-size: 12px;
-            color: #9ca3af;
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 3px;
+            border: 1px solid var(--border);
+            background: var(--bg-elevated);
+            color: var(--text-muted);
+            font-size: 11px;
+            font-family: var(--mono);
+            font-variant-numeric: tabular-nums;
         }
 
-        input, button {
-            padding: 9px 12px;
-            border-radius: 5px;
-            border: 1px solid #3b4350;
-            background: #171b22;
-            color: #e5e7eb;
+        .dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--text-dim);
         }
 
-        button {
-            cursor: pointer;
-            background: #2563eb;
-            border-color: #2563eb;
-        }
+        .dot.ok { background: var(--green); }
+        .dot.warn { background: var(--amber); }
+        .dot.err { background: var(--red); }
+        .dot.live { background: var(--text); box-shadow: 0 0 0 3px rgba(20, 20, 19, 0.12); }
 
-        button:hover {
-            background: #1d4ed8;
-        }
-
-        .layout {
-            display: grid;
-            grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
-            gap: 20px;
-        }
-
+        /* Generic panel & controls */
         .panel {
-            background: #1b2028;
-            border: 1px solid #303743;
-            border-radius: 8px;
-            padding: 16px;
+            background: var(--bg-panel);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 16px 18px;
             min-width: 0;
         }
 
-        .trace-item {
-            padding: 12px;
-            border-bottom: 1px solid #303743;
-            cursor: pointer;
-            overflow-wrap: anywhere;
+        .panel-header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 14px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border);
         }
 
-        .trace-item:hover,
-        .trace-item.active {
-            background: #293344;
-        }
-
-        .trace-id {
-            font-family: monospace;
-            color: #93c5fd;
-        }
-
-        .trace-meta {
-            margin-top: 6px;
-            font-size: 12px;
-            color: #9ca3af;
-        }
-
-        .table-wrapper {
-            overflow-x: auto;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
+        .panel-title {
+            margin: 0;
             font-size: 13px;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            color: var(--text);
         }
 
-        th, td {
-            text-align: left;
-            padding: 10px;
-            border-bottom: 1px solid #303743;
-            white-space: nowrap;
+        .panel-subtitle {
+            color: var(--text-muted);
+            font-size: 12px;
         }
 
-        th {
-            color: #9ca3af;
-            font-weight: 500;
-        }
-
-        .span-name {
+        label {
+            display: block;
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+            margin-bottom: 4px;
             font-weight: 600;
         }
 
-        .annotations {
-            white-space: normal;
-            min-width: 220px;
-        }
-
-        .annotation {
-            margin: 4px 0;
-            color: #a5b4fc;
-            font-family: monospace;
+        input[type="text"],
+        input[type="number"],
+        input[type="datetime-local"] {
+            width: 100%;
+            padding: 7px 10px;
+            border-radius: 3px;
+            border: 1px solid var(--border-strong);
+            background: var(--bg-elevated);
+            color: var(--text);
+            font-family: var(--mono);
             font-size: 12px;
         }
 
-        .status {
-            margin: 12px 0;
-            color: #9ca3af;
-            font-size: 13px;
+        input:focus {
+            outline: none;
+            border-color: var(--text);
+            background: var(--bg-panel);
         }
 
-        .error {
-            color: #fca5a5;
+        button {
+            padding: 7px 12px;
+            border-radius: 3px;
+            border: 1px solid var(--border-strong);
+            background: var(--bg-panel);
+            color: var(--text);
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.12s ease, border-color 0.12s ease;
         }
 
-        .empty {
-            color: #9ca3af;
-            padding: 20px 0;
+        button:hover:not(:disabled) {
+            background: var(--bg-hover);
+            border-color: var(--text);
         }
 
-        @media (max-width: 850px) {
-            .layout {
+        button:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        button.primary {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #f6f5f1;
+        }
+
+        button.primary:hover:not(:disabled) {
+            background: var(--accent-hover);
+            border-color: var(--accent-hover);
+        }
+
+        button.danger {
+            background: #fef2f2;
+            border-color: #fecaca;
+            color: #991b1b;
+        }
+
+        button.danger:hover:not(:disabled) {
+            background: #fee2e2;
+            border-color: #fca5a5;
+        }
+
+        button.chip {
+            padding: 4px 9px;
+            font-size: 11px;
+            border-radius: 3px;
+        }
+
+        button.chip.active {
+            background: var(--text);
+            border-color: var(--text);
+            color: #f6f5f1;
+        }
+
+        /* Workload Generator */
+        .workload-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+            gap: 18px;
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: minmax(180px, 2fr) repeat(3, minmax(85px, 1fr));
+            gap: 10px;
+            align-items: end;
+        }
+
+        .btn-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 12px;
+            align-items: center;
+        }
+
+        .presets-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 12px;
+            align-items: center;
+        }
+
+        .presets-label {
+            font-size: 11px;
+            color: var(--text-dim);
+            margin-right: 4px;
+            font-family: var(--mono);
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 8px;
+        }
+
+        .stat-card {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            padding: 8px 10px;
+        }
+
+        .stat-label {
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+        }
+
+        .stat-value {
+            margin-top: 3px;
+            font-family: var(--mono);
+            font-size: 15px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            color: var(--text);
+        }
+
+        .stat-value.ok { color: var(--green); }
+        .stat-value.err { color: var(--red); }
+        .stat-value.live { color: var(--text); }
+
+        .workload-feedback {
+            margin-top: 10px;
+            padding: 8px 10px;
+            border-radius: 3px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            font-size: 11px;
+            font-family: var(--mono);
+            color: var(--text-muted);
+            min-height: 36px;
+            overflow-wrap: anywhere;
+            white-space: pre-wrap;
+        }
+
+        .workload-feedback.error {
+            background: #fef2f2;
+            border-color: #fecaca;
+            color: #991b1b;
+        }
+
+        /* Explorer + Visualizer workspace */
+        .workspace {
+            display: grid;
+            grid-template-columns: 320px minmax(0, 1fr);
+            gap: 16px;
+            align-items: start;
+        }
+
+        .explorer-controls {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .row-inline {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .row-inline > input {
+            flex: 1;
+            min-width: 120px;
+        }
+
+        .time-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 6px;
+            padding: 8px;
+            border-radius: 3px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+        }
+
+        .time-grid-two {
+            display: grid;
+            grid-template-columns: 1fr 78px;
+            gap: 6px;
+        }
+
+        .checkbox-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            margin: 0;
+            font-size: 11px;
+            text-transform: none;
+            letter-spacing: 0;
+            font-weight: 500;
+            color: var(--text-muted);
+            cursor: pointer;
+        }
+
+        .trace-list {
+            max-height: 620px;
+            overflow-y: auto;
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            background: var(--bg-elevated);
+        }
+
+        .trace-item {
+            padding: 9px 11px;
+            border-bottom: 1px solid var(--border);
+            cursor: pointer;
+        }
+
+        .trace-item:last-child {
+            border-bottom: none;
+        }
+
+        .trace-item:hover {
+            background: var(--bg-hover);
+        }
+
+        .trace-item.active {
+            background: var(--bg-active);
+            border-left: 3px solid var(--text);
+            padding-left: 8px;
+        }
+
+        .trace-item-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .trace-id-text {
+            font-family: var(--mono);
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .dur-badge {
+            font-family: var(--mono);
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+            color: var(--text);
+            background: var(--bg-panel);
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            padding: 1px 6px;
+            white-space: nowrap;
+        }
+
+        .trace-item-meta {
+            margin-top: 4px;
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 11px;
+            font-family: var(--mono);
+            color: var(--text-muted);
+        }
+
+        /* Trace detail header & call flow */
+        .trace-summary-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px 22px;
+            padding: 10px 12px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            margin-bottom: 10px;
+            font-size: 12px;
+        }
+
+        .summary-kv {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .summary-k {
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-dim);
+            font-weight: 600;
+        }
+
+        .summary-v {
+            font-family: var(--mono);
+            font-size: 12px;
+            font-variant-numeric: tabular-nums;
+            color: var(--text);
+        }
+
+        .service-flow {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 10px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            margin-bottom: 12px;
+            font-size: 12px;
+        }
+
+        .svc-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 2px 7px;
+            border-radius: 3px;
+            font-family: var(--mono);
+            font-size: 11px;
+            font-weight: 600;
+            border: 1px solid transparent;
+        }
+
+        .svc-gateway { background: #eceae4; color: #141413; border-color: #c9c4b8; }
+        .svc-search { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+        .svc-cache { background: #f0fdfa; color: #0f766e; border-color: #99f6e4; }
+        .svc-catalog { background: #f0fdf4; color: #15803d; border-color: #bbf7d0; }
+        .svc-inventory { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+        .svc-unknown { background: #f1f5f9; color: #475569; border-color: #cbd5e1; }
+
+        .bar-gateway { background: #141413; }
+        .bar-search { background: #4338ca; }
+        .bar-cache { background: #0d9488; }
+        .bar-catalog { background: #16a34a; }
+        .bar-inventory { background: #d97706; }
+        .bar-unknown { background: #64748b; }
+        .bar-error { background: #dc2626; }
+
+        .viz-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        /* Synchronized Tree + Waterfall */
+        .trace-board {
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            background: var(--bg-panel);
+            overflow-x: auto;
+        }
+
+        .board-header,
+        .span-row {
+            display: grid;
+            grid-template-columns: minmax(290px, 1.05fr) 88px minmax(260px, 1.25fr);
+            align-items: center;
+            min-width: 680px;
+        }
+
+        .board-header.tree-only,
+        .span-row.tree-only {
+            grid-template-columns: minmax(340px, 1.5fr) 110px 140px 130px;
+        }
+
+        .board-header.waterfall-only,
+        .span-row.waterfall-only {
+            grid-template-columns: 230px 85px minmax(360px, 1fr);
+        }
+
+        .board-header {
+            background: var(--bg-elevated);
+            border-bottom: 1px solid var(--border);
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+            font-weight: 600;
+            padding: 8px 10px;
+        }
+
+        .axis-ticks {
+            display: flex;
+            justify-content: space-between;
+            font-family: var(--mono);
+            font-size: 10px;
+            text-transform: none;
+            letter-spacing: 0;
+            color: var(--text-dim);
+            padding: 0 4px;
+        }
+
+        .span-row {
+            border-bottom: 1px solid #ece9e1;
+            padding: 6px 10px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+
+        .span-row:last-child {
+            border-bottom: none;
+        }
+
+        .span-row:hover {
+            background: var(--bg-hover);
+        }
+
+        .span-row.selected {
+            background: var(--bg-active);
+        }
+
+        .span-tree-cell {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+            padding-right: 8px;
+        }
+
+        .indent-guide {
+            flex-shrink: 0;
+            height: 18px;
+            border-left: 1px dashed var(--border-strong);
+            margin-left: 6px;
+            margin-right: 4px;
+        }
+
+        .toggle-btn {
+            width: 18px;
+            height: 18px;
+            padding: 0;
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-family: var(--mono);
+            font-size: 11px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-strong);
+            color: var(--text-muted);
+        }
+
+        .toggle-spacer {
+            width: 18px;
+            flex-shrink: 0;
+        }
+
+        .span-label-wrap {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+            overflow: hidden;
+        }
+
+        .op-title {
+            font-weight: 600;
+            color: var(--text);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .raw-name {
+            color: var(--text-dim);
+            font-family: var(--mono);
+            font-size: 11px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .tag {
+            font-family: var(--mono);
+            font-size: 10px;
+            padding: 1px 5px;
+            border-radius: 3px;
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            background: var(--bg-elevated);
+            white-space: nowrap;
+        }
+
+        .tag.merged { background: #f0fdf4; border-color: #bbf7d0; color: #15803d; }
+        .tag.partial { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+        .tag.miss { background: #f0fdfa; border-color: #99f6e4; color: #0f766e; }
+        .tag.err { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+
+        .span-dur-cell,
+        .span-meta-cell {
+            font-family: var(--mono);
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-muted);
+            white-space: nowrap;
+            padding-right: 8px;
+        }
+
+        .waterfall-track {
+            position: relative;
+            height: 20px;
+            background: #f2f0ea;
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .waterfall-gridline {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 1px;
+            background: rgba(20, 20, 19, 0.08);
+            pointer-events: none;
+        }
+
+        .waterfall-bar {
+            position: absolute;
+            top: 4px;
+            height: 12px;
+            border-radius: 2px;
+            min-width: 3px;
+        }
+
+        .waterfall-bar.incomplete {
+            border: 1px dashed var(--amber);
+            background: rgba(180, 83, 9, 0.16);
+        }
+
+        .waterfall-marker {
+            position: absolute;
+            top: 2px;
+            width: 2px;
+            height: 16px;
+            background: #ffffff;
+            box-shadow: 0 0 0 1px rgba(20, 20, 19, 0.3);
+            pointer-events: none;
+        }
+
+        /* Span Inspector */
+        .inspector {
+            margin-top: 14px;
+            padding: 14px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+        }
+
+        .inspector-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        .anno-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+
+        .anno-table th,
+        .anno-table td {
+            text-align: left;
+            padding: 6px 8px;
+            border-bottom: 1px solid var(--border);
+            vertical-align: top;
+        }
+
+        .anno-table th {
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .kv-pill {
+            display: inline-block;
+            margin: 1px 4px 1px 0;
+            padding: 1px 6px;
+            border-radius: 3px;
+            background: var(--bg-panel);
+            border: 1px solid var(--border);
+            font-family: var(--mono);
+            font-size: 11px;
+            color: var(--text);
+            word-break: break-all;
+        }
+
+        /* Capabilities & System Overview */
+        .cap-grid {
+            display: grid;
+            grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.4fr);
+            gap: 16px;
+        }
+
+        .config-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 8px;
+        }
+
+        .config-item {
+            padding: 8px 10px;
+            border-radius: 3px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+        }
+
+        .cap-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 8px;
+        }
+
+        .cap-item {
+            padding: 9px 11px;
+            border-radius: 3px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+        }
+
+        .cap-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-weight: 600;
+            font-size: 12px;
+            margin-bottom: 3px;
+            color: var(--text);
+        }
+
+        .cap-desc {
+            color: var(--text-muted);
+            font-size: 11px;
+        }
+
+        .empty-state {
+            padding: 28px 14px;
+            text-align: center;
+            color: var(--text-muted);
+        }
+
+        @media (max-width: 1100px) {
+            .workload-grid,
+            .workspace,
+            .cap-grid {
                 grid-template-columns: 1fr;
+            }
+            .trace-list {
+                max-height: 280px;
+            }
+        }
+
+        @media (max-width: 720px) {
+            .form-row {
+                grid-template-columns: 1fr 1fr;
             }
         }
     </style>
 </head>
-
 <body>
-    <header>
-        <h1>Dapper Trace Viewer</h1>
-        <p class="muted">Distributed request traces and span inspection</p>
-    </header>
+    <div class="app-shell">
+        <!-- NEW: Top bar with system status, sampling rates, trace count, and refresh indicator. -->
+        <header class="topbar">
+            <div class="brand">
+                <h1>Dapper</h1>
+                <span class="brand-sub">Distributed Tracing Playground &amp; Explorer</span>
+            </div>
+            <div class="topbar-metrics">
+                <span class="pill" id="gatewayStatusPill"><span class="dot" id="gatewayDot"></span><span id="gatewayStatusText">Gateway: checking</span></span>
+                <span class="pill" id="runtimeSamplePill">Runtime sample: --</span>
+                <span class="pill" id="collectionSamplePill">Collector sample: --</span>
+                <span class="pill" id="traceCountPill">0 traces</span>
+                <span class="pill" id="refreshPill"><span class="dot live" id="refreshDot"></span><span id="refreshStatusText">Idle</span></span>
+            </div>
+        </header>
 
-    <!-- Time-range controls for trace discovery. -->
-    <section class="controls">
-        <div class="field">
-            <label for="start">Start time</label>
-            <input id="start" type="datetime-local">
-        </div>
+        <!-- NEW: Section A — Real server-backed workload generator and live metrics. -->
+        <section class="panel" id="workloadPanel">
+            <div class="panel-header">
+                <div>
+                    <h2 class="panel-title">Workload Generator</h2>
+                    <span class="panel-subtitle">Issues real HTTP requests through Gateway into the Dapper pipeline</span>
+                </div>
+                <div class="pill" id="workloadStatePill">Idle</div>
+            </div>
 
-        <div class="field">
-            <label for="end">End time</label>
-            <input id="end" type="datetime-local">
-        </div>
+            <div class="workload-grid">
+                <div>
+                    <div class="form-row">
+                        <div>
+                            <label for="wlQuery">Search query (comma-separated for rotating misses)</label>
+                            <input id="wlQuery" type="text" value="keyboard" placeholder="keyboard">
+                        </div>
+                        <div>
+                            <label for="wlRequests">Requests</label>
+                            <input id="wlRequests" type="number" min="1" max="10000" value="15">
+                        </div>
+                        <div>
+                            <label for="wlConcurrency">Concurrency</label>
+                            <input id="wlConcurrency" type="number" min="1" max="64" value="3">
+                        </div>
+                        <div>
+                            <label for="wlInterval">Delay (ms)</label>
+                            <input id="wlInterval" type="number" min="0" max="10000" value="0">
+                        </div>
+                    </div>
 
-        <div class="field">
-            <label for="limit">Limit</label>
-            <input id="limit" type="number" min="1" value="100">
-        </div>
+                    <div class="btn-row">
+                        <button id="btnSingleSearch" type="button">Send Single Search</button>
+                        <button id="btnStartLoad" class="primary" type="button">Start Load</button>
+                        <button id="btnStopLoad" class="danger" type="button" disabled>Stop Load</button>
+                    </div>
 
-        <button id="searchButton">Find traces</button>
-        <button id="refreshButton">Refresh</button>
-    </section>
+                    <div class="presets-row">
+                        <span class="presets-label">Presets:</span>
+                        <button class="chip" type="button" data-preset="single">1. Single Search</button>
+                        <button class="chip" type="button" data-preset="repeated">2. Repeated (Cache Hits)</button>
+                        <button class="chip" type="button" data-preset="misses">3. Different Queries (Misses)</button>
+                        <button class="chip" type="button" data-preset="concurrent">4. Concurrent Burst</button>
+                        <button class="chip" type="button" data-preset="fuzzy">5. Fuzzy (Levenshtein)</button>
+                        <button class="chip" type="button" data-preset="sustained">6. Sustained Load</button>
+                    </div>
+                </div>
 
-    <div id="status" class="status">Loading traces...</div>
-
-    <!-- Trace list and selected trace details. -->
-    <main class="layout">
-        <section class="panel">
-            <h2>Traces</h2>
-            <div id="traceList" class="empty">No traces loaded.</div>
-        </section>
-
-        <section class="panel">
-            <h2>Trace details</h2>
-            <div id="traceDetails" class="empty">
-                Select a trace to inspect its spans.
+                <div>
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-label">Requests Sent</div>
+                            <div class="stat-value" id="statSent">0</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Succeeded</div>
+                            <div class="stat-value ok" id="statSucceeded">0</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Failed</div>
+                            <div class="stat-value err" id="statFailed">0</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Requests / sec</div>
+                            <div class="stat-value" id="statRPS">0.00</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Avg Latency</div>
+                            <div class="stat-value" id="statLatency">0.00 ms</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">In Flight</div>
+                            <div class="stat-value live" id="statInFlight">0</div>
+                        </div>
+                    </div>
+                    <div class="workload-feedback" id="workloadFeedback">Ready to send requests to Gateway.</div>
+                </div>
             </div>
         </section>
-    </main>
 
-    <!-- Browser-side API integration and rendering. -->
+        <!-- NEW: Sections B & C — Trace Explorer sidebar and Distributed Trace Visualization centerpiece. -->
+        <div class="workspace">
+            <aside class="panel" id="explorerPanel">
+                <div class="panel-header">
+                    <h2 class="panel-title">Trace Explorer</h2>
+                    <div class="row-inline">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="autoRefreshToggle" checked>
+                            Auto (2s)
+                        </label>
+                        <button id="btnRefreshTraces" type="button">Refresh</button>
+                    </div>
+                </div>
+
+                <div class="explorer-controls">
+                    <div class="row-inline">
+                        <button class="chip active" type="button" data-range="15m">15m</button>
+                        <button class="chip" type="button" data-range="1h">1h</button>
+                        <button class="chip" type="button" data-range="24h">24h</button>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="liveWindowToggle" checked>
+                            Live end
+                        </label>
+                    </div>
+
+                    <div class="row-inline">
+                        <input id="traceFilterInput" type="text" placeholder="Filter or lookup Trace ID...">
+                        <button id="btnLookupTrace" type="button">Lookup</button>
+                    </div>
+
+                    <div class="time-grid">
+                        <div>
+                            <label for="startInput">Start</label>
+                            <input id="startInput" type="datetime-local">
+                        </div>
+                        <div class="time-grid-two">
+                            <div>
+                                <label for="endInput">End</label>
+                                <input id="endInput" type="datetime-local">
+                            </div>
+                            <div>
+                                <label for="limitInput">Limit</label>
+                                <input id="limitInput" type="number" min="1" max="500" value="100">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="trace-list" id="traceList">
+                    <div class="empty-state">Loading traces...</div>
+                </div>
+            </aside>
+
+            <section class="panel" id="visualizerPanel">
+                <div class="panel-header">
+                    <div>
+                        <h2 class="panel-title">Distributed Trace Visualization</h2>
+                        <span class="panel-subtitle" id="vizSubtitle">Select a trace to inspect its service tree, timeline waterfall, and merged RPC annotations</span>
+                    </div>
+                    <div class="row-inline">
+                        <button class="chip active" type="button" data-view="split">Tree + Waterfall</button>
+                        <button class="chip" type="button" data-view="tree">Tree</button>
+                        <button class="chip" type="button" data-view="waterfall">Waterfall</button>
+                        <button class="chip" type="button" id="btnExpandAll">Expand All</button>
+                        <button class="chip" type="button" id="btnCollapseAll">Collapse All</button>
+                    </div>
+                </div>
+
+                <div id="traceDetailContainer">
+                    <div class="empty-state">
+                        No trace selected. Trigger a search above or select a trace from the explorer.
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- NEW: Section D — Live Dapper system configuration and honest capability overview. -->
+        <section class="panel" id="capabilitiesPanel">
+            <div class="panel-header">
+                <div>
+                    <h2 class="panel-title">Dapper System Overview &amp; Capabilities</h2>
+                    <span class="panel-subtitle">Actual configuration and implemented paper components vs. omitted production features</span>
+                </div>
+            </div>
+            <div class="cap-grid">
+                <div>
+                    <label>Live Configuration (from GET /api/config)</label>
+                    <div class="config-list" id="configGrid"></div>
+                </div>
+                <div>
+                    <label>Capabilities</label>
+                    <div class="cap-list" id="capabilitiesGrid"></div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- NEW: Self-contained vanilla JavaScript for backend integration, 64-bit ID preservation, tree reconstruction, and waterfall rendering. -->
     <script>
-        const traceList = document.getElementById("traceList");
-        const traceDetails = document.getElementById("traceDetails");
-        const status = document.getElementById("status");
+        (function () {
+            "use strict";
 
-        const startInput = document.getElementById("start");
-        const endInput = document.getElementById("end");
-        const limitInput = document.getElementById("limit");
+            // Application state
+            const state = {
+                traces: [],
+                filteredTraces: [],
+                selectedTraceID: null,
+                selectedTrace: null,
+                selectedTraceSignature: "",
+                selectedSpanID: null,
+                collapsedSpans: new Set(),
+                viewMode: "split",
+                rangeKey: "15m",
+                workloadActive: false,
+                workloadTimer: null,
+                traceTimer: null,
+                gatewayURL: "http://localhost:8080"
+            };
 
-        let traces = [];
-        let selectedTraceID = null;
+            // DOM refs
+            const el = {
+                gatewayDot: document.getElementById("gatewayDot"),
+                gatewayStatusText: document.getElementById("gatewayStatusText"),
+                runtimeSamplePill: document.getElementById("runtimeSamplePill"),
+                collectionSamplePill: document.getElementById("collectionSamplePill"),
+                traceCountPill: document.getElementById("traceCountPill"),
+                refreshDot: document.getElementById("refreshDot"),
+                refreshStatusText: document.getElementById("refreshStatusText"),
+                workloadStatePill: document.getElementById("workloadStatePill"),
+                wlQuery: document.getElementById("wlQuery"),
+                wlRequests: document.getElementById("wlRequests"),
+                wlConcurrency: document.getElementById("wlConcurrency"),
+                wlInterval: document.getElementById("wlInterval"),
+                btnSingleSearch: document.getElementById("btnSingleSearch"),
+                btnStartLoad: document.getElementById("btnStartLoad"),
+                btnStopLoad: document.getElementById("btnStopLoad"),
+                statSent: document.getElementById("statSent"),
+                statSucceeded: document.getElementById("statSucceeded"),
+                statFailed: document.getElementById("statFailed"),
+                statRPS: document.getElementById("statRPS"),
+                statLatency: document.getElementById("statLatency"),
+                statInFlight: document.getElementById("statInFlight"),
+                workloadFeedback: document.getElementById("workloadFeedback"),
+                autoRefreshToggle: document.getElementById("autoRefreshToggle"),
+                btnRefreshTraces: document.getElementById("btnRefreshTraces"),
+                liveWindowToggle: document.getElementById("liveWindowToggle"),
+                traceFilterInput: document.getElementById("traceFilterInput"),
+                btnLookupTrace: document.getElementById("btnLookupTrace"),
+                startInput: document.getElementById("startInput"),
+                endInput: document.getElementById("endInput"),
+                limitInput: document.getElementById("limitInput"),
+                traceList: document.getElementById("traceList"),
+                vizSubtitle: document.getElementById("vizSubtitle"),
+                traceDetailContainer: document.getElementById("traceDetailContainer"),
+                btnExpandAll: document.getElementById("btnExpandAll"),
+                btnCollapseAll: document.getElementById("btnCollapseAll"),
+                configGrid: document.getElementById("configGrid"),
+                capabilitiesGrid: document.getElementById("capabilitiesGrid")
+            };
 
-        // Convert a Date into the local datetime-local input format.
-        function toLocalInputValue(date) {
-            const offset = date.getTimezoneOffset() * 60000;
-            return new Date(date.getTime() - offset)
-                .toISOString()
-                .slice(0, 16);
-        }
-
-        // Initialize the time range to the previous hour.
-        function initializeTimeRange() {
-            const now = new Date();
-            const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
-
-            startInput.value = toLocalInputValue(oneHourAgo);
-            endInput.value = toLocalInputValue(now);
-        }
-
-        // Convert the local input value into an RFC3339-compatible timestamp.
-        function toISOString(value) {
-            return new Date(value).toISOString();
-        }
-
-        // Fetch trace summaries from the DAPI endpoint.
-        async function findTraces() {
-            const start = startInput.value;
-            const end = endInput.value;
-            const limit = Number(limitInput.value);
-
-            if (!start || !end || !Number.isInteger(limit) || limit <= 0) {
-                status.textContent = "Enter a valid time range and positive limit.";
-                status.className = "status error";
-                return;
+            // Preserve 64-bit uint64 TraceID/SpanID/ParentID values before IEEE-754 JSON.parse precision loss.
+            function parseDapperJSON(rawText) {
+                const safeText = rawText.replace(
+                    /"(TraceID|SpanID|ParentID)"\s*:\s*(\d+)/g,
+                    '"$1":"$2"'
+                );
+                return JSON.parse(safeText);
             }
 
-            const params = new URLSearchParams({
-                start: toISOString(start),
-                end: toISOString(end),
-                limit: String(limit)
-            });
-
-            status.textContent = "Loading traces...";
-            status.className = "status";
-
-            try {
-                const response = await fetch(`/api/traces?${params}`);
-
-                if (!response.ok) {
-                    throw new Error(`Request failed: HTTP ${response.status}`);
+            async function fetchDapperJSON(url, options) {
+                const resp = await fetch(url, options);
+                const text = await resp.text();
+                let data = null;
+                if (text) {
+                    data = parseDapperJSON(text);
                 }
-
-                traces = await response.json();
-                selectedTraceID = null;
-
-                renderTraceList();
-
-                traceDetails.textContent = "Select a trace to inspect its spans.";
-                traceDetails.className = "empty";
-
-                status.textContent = `${traces.length} trace(s) found.`;
-            } catch (error) {
-                status.textContent = error.message;
-                status.className = "status error";
-            }
-        }
-
-        // Render the trace summaries returned by the API.
-        function renderTraceList() {
-            traceList.replaceChildren();
-
-            if (traces.length === 0) {
-                traceList.textContent = "No traces found in this time range.";
-                traceList.className = "empty";
-                return;
-            }
-
-            traceList.className = "";
-
-            for (const trace of traces) {
-                const item = document.createElement("div");
-                item.className = "trace-item";
-
-                const id = document.createElement("div");
-                id.className = "trace-id";
-                id.textContent = `Trace ${trace.TraceID}`;
-
-                const meta = document.createElement("div");
-                meta.className = "trace-meta";
-                meta.textContent =
-                    `${trace.SpanCount} spans · ${formatTimestamp(trace.StartTime)}`;
-
-                item.append(id, meta);
-
-                if (String(trace.TraceID) === String(selectedTraceID)) {
-                    item.classList.add("active");
+                if (!resp.ok) {
+                    const msg = (data && data.error) ? data.error : `HTTP ${resp.status}`;
+                    const err = new Error(msg);
+                    err.data = data;
+                    err.status = resp.status;
+                    throw err;
                 }
+                return data;
+            }
 
-                item.addEventListener("click", () => {
-                    selectTrace(trace.TraceID);
+            // Time formatting helpers
+            function toLocalInputValue(date) {
+                const offset = date.getTimezoneOffset() * 60000;
+                return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+            }
+
+            function applyQuickRange(rangeKey) {
+                state.rangeKey = rangeKey;
+                const now = new Date();
+                const minutes = rangeKey === "15m" ? 15 : rangeKey === "1h" ? 60 : 24 * 60;
+                const start = new Date(now.getTime() - minutes * 60 * 1000);
+                const end = new Date(now.getTime() + 60 * 1000);
+
+                el.startInput.value = toLocalInputValue(start);
+                el.endInput.value = toLocalInputValue(end);
+                el.liveWindowToggle.checked = true;
+
+                document.querySelectorAll("[data-range]").forEach((btn) => {
+                    btn.classList.toggle("active", btn.dataset.range === rangeKey);
                 });
-
-                traceList.appendChild(item);
             }
-        }
 
-        // Fetch the complete trace selected by the user.
-        async function selectTrace(traceID) {
-            selectedTraceID = traceID;
-            renderTraceList();
+            function refreshLiveWindowIfEnabled() {
+                if (!el.liveWindowToggle.checked) {
+                    return;
+                }
+                const now = new Date();
+                const minutes = state.rangeKey === "15m" ? 15 : state.rangeKey === "1h" ? 60 : 24 * 60;
+                const start = new Date(now.getTime() - minutes * 60 * 1000);
+                const end = new Date(now.getTime() + 60 * 1000);
+                el.startInput.value = toLocalInputValue(start);
+                el.endInput.value = toLocalInputValue(end);
+            }
 
-            traceDetails.textContent = "Loading trace...";
-            traceDetails.className = "empty";
+            function parseTimeMs(value) {
+                if (!value) return NaN;
+                const ms = Date.parse(value);
+                if (!Number.isFinite(ms)) return NaN;
+                // Treat Go zero time (0001-01-01) as missing.
+                if (ms < 0) return NaN;
+                return ms;
+            }
 
-            try {
-                const response = await fetch(
-                    `/api/traces/${encodeURIComponent(traceID)}`
-                );
+            function formatMs(ms) {
+                if (!Number.isFinite(ms) || ms < 0) return "—";
+                if (ms < 1) return `${ms.toFixed(3)} ms`;
+                if (ms < 1000) return `${ms.toFixed(2)} ms`;
+                return `${(ms / 1000).toFixed(2)} s`;
+            }
 
-                if (!response.ok) {
-                    throw new Error(`Request failed: HTTP ${response.status}`);
+            function formatTimestamp(value) {
+                const ms = parseTimeMs(value);
+                if (!Number.isFinite(ms)) return "—";
+                const d = new Date(ms);
+                return `${d.toLocaleTimeString([], { hour12: false })}.${String(d.getMilliseconds()).padStart(3, "0")}`;
+            }
+
+            function formatDateTime(value) {
+                const ms = parseTimeMs(value);
+                if (!Number.isFinite(ms)) return "—";
+                return new Date(ms).toLocaleString();
+            }
+
+            // Config & capabilities
+            async function loadConfig() {
+                try {
+                    const cfg = await fetchDapperJSON("/api/config");
+                    state.gatewayURL = cfg.gateway_url || state.gatewayURL;
+                    el.gatewayDot.className = "dot ok";
+                    el.gatewayStatusText.textContent = `Gateway: ${state.gatewayURL}`;
+                    el.runtimeSamplePill.textContent = `Runtime sample: ${Math.round((cfg.runtime_sample_rate ?? 1) * 100)}%`;
+                    el.collectionSamplePill.textContent = `Collector sample: ${Math.round((cfg.collection_sample_rate ?? 1) * 100)}%`;
+                    renderConfigAndCapabilities(cfg);
+                } catch (err) {
+                    el.gatewayDot.className = "dot err";
+                    el.gatewayStatusText.textContent = `Config error: ${err.message}`;
+                }
+            }
+
+            function renderConfigAndCapabilities(cfg) {
+                el.configGrid.replaceChildren();
+                const items = [
+                    ["Query UI", cfg.query_addr],
+                    ["Gateway", cfg.gateway_url],
+                    ["Collector", cfg.collector_url],
+                    ["Search", cfg.search_url],
+                    ["Cache", cfg.cache_url],
+                    ["Catalog", cfg.catalog_url],
+                    ["Inventory", cfg.inventory_url],
+                    ["Trace Logs", cfg.trace_dir],
+                    ["SQLite DB", cfg.database_path],
+                    ["Runtime Sample Rate", String(cfg.runtime_sample_rate)],
+                    ["Collection Sample Rate", String(cfg.collection_sample_rate)]
+                ];
+                for (const [label, value] of items) {
+                    const box = document.createElement("div");
+                    box.className = "config-item";
+                    const k = document.createElement("div");
+                    k.className = "summary-k";
+                    k.textContent = label;
+                    const v = document.createElement("div");
+                    v.className = "summary-v";
+                    v.textContent = value || "—";
+                    box.append(k, v);
+                    el.configGrid.appendChild(box);
                 }
 
-                const trace = await response.json();
-                renderTraceDetails(trace);
-            } catch (error) {
-                traceDetails.textContent = error.message;
-                traceDetails.className = "empty error";
-            }
-        }
+                el.capabilitiesGrid.replaceChildren();
+                for (const cap of cfg.capabilities || []) {
+                    const card = document.createElement("div");
+                    card.className = "cap-item";
+                    const head = document.createElement("div");
+                    head.className = "cap-head";
 
-        // Render the spans belonging to a selected trace.
-        function renderTraceDetails(trace) {
-            traceDetails.replaceChildren();
+                    const name = document.createElement("span");
+                    name.textContent = cap.name;
 
-            const heading = document.createElement("h3");
-            heading.textContent = `Trace ${trace.TraceID}`;
+                    const badge = document.createElement("span");
+                    badge.className = `tag ${cap.implemented ? "merged" : "partial"}`;
+                    badge.textContent = cap.implemented ? "Implemented" : "Not implemented";
 
-            const count = document.createElement("p");
-            count.className = "muted";
-            count.textContent = `${trace.Spans.length} spans`;
-
-            const wrapper = document.createElement("div");
-            wrapper.className = "table-wrapper";
-
-            const table = document.createElement("table");
-
-            const thead = document.createElement("thead");
-            const headerRow = document.createElement("tr");
-
-            for (const headingText of [
-                "Span",
-                "Span ID",
-                "Parent ID",
-                "Duration",
-                "Start",
-                "Annotations"
-            ]) {
-                const th = document.createElement("th");
-                th.textContent = headingText;
-                headerRow.appendChild(th);
+                    head.append(name, badge);
+                    const desc = document.createElement("div");
+                    desc.className = "cap-desc";
+                    desc.textContent = cap.details;
+                    card.append(head, desc);
+                    el.capabilitiesGrid.appendChild(card);
+                }
             }
 
-            thead.appendChild(headerRow);
+            // Workload generator
+            function setFeedback(text, isError) {
+                el.workloadFeedback.textContent = text;
+                el.workloadFeedback.className = isError ? "workload-feedback error" : "workload-feedback";
+            }
 
-            const tbody = document.createElement("tbody");
+            function parseQueriesInput() {
+                return el.wlQuery.value
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+            }
 
-            const spans = buildSpanOrder(trace.Spans);
+            function renderWorkloadSnapshot(snap) {
+                if (!snap) return;
+                el.statSent.textContent = String(snap.sent ?? 0);
+                el.statSucceeded.textContent = String(snap.succeeded ?? 0);
+                el.statFailed.textContent = String(snap.failed ?? 0);
+                el.statRPS.textContent = Number(snap.rps ?? 0).toFixed(2);
+                el.statLatency.textContent = `${Number(snap.avg_latency_ms ?? 0).toFixed(2)} ms`;
+                el.statInFlight.textContent = String(snap.in_flight ?? 0);
 
-            for (const span of spans) {
-                const row = document.createElement("tr");
+                state.workloadActive = Boolean(snap.active);
+                el.btnStartLoad.disabled = state.workloadActive;
+                el.btnStopLoad.disabled = !state.workloadActive;
 
-                const nameCell = document.createElement("td");
-                nameCell.className = "span-name";
-                nameCell.textContent =
-                    `${"  ".repeat(span.depth)}${span.Name}`;
-
-                const idCell = document.createElement("td");
-                idCell.textContent = span.SpanID;
-
-                const parentCell = document.createElement("td");
-                parentCell.textContent = span.ParentID ?? "—";
-
-                const durationCell = document.createElement("td");
-                durationCell.textContent = formatDuration(
-                    span.EndTime,
-                    span.StartTime
-                );
-
-                const startCell = document.createElement("td");
-                startCell.textContent = formatTimestamp(span.StartTime);
-
-                const annotationsCell = document.createElement("td");
-                annotationsCell.className = "annotations";
-
-                for (const annotation of span.Annotations ?? []) {
-                    const entry = document.createElement("div");
-                    entry.className = "annotation";
-                    entry.textContent =
-                        `${formatTimestamp(annotation.Timestamp)} ${annotation.Message}`;
-
-                    annotationsCell.appendChild(entry);
+                if (snap.active) {
+                    el.workloadStatePill.textContent = snap.sustained
+                        ? `Running sustained (${snap.mode})`
+                        : `Running (${snap.sent}/${snap.target_requests})`;
+                    el.gatewayDot.className = "dot live";
+                } else if (snap.job_id > 0) {
+                    el.workloadStatePill.textContent = `Finished (${snap.mode})`;
+                    el.gatewayDot.className = snap.failed > 0 && snap.succeeded === 0 ? "dot err" : "dot ok";
+                } else {
+                    el.workloadStatePill.textContent = "Idle";
                 }
 
-                row.append(
-                    nameCell,
-                    idCell,
-                    parentCell,
-                    durationCell,
-                    startCell,
-                    annotationsCell
-                );
-
-                tbody.appendChild(row);
-            }
-
-            table.append(thead, tbody);
-            wrapper.appendChild(table);
-
-            traceDetails.append(heading, count, wrapper);
-        }
-
-        // Arrange spans into a parent-child display order.
-        function buildSpanOrder(spans) {
-            const children = new Map();
-            const roots = [];
-
-            for (const span of spans) {
-                const parentID = span.ParentID;
-
-                if (parentID == null) {
-                    roots.push(span);
-                    continue;
+                if (snap.last_error) {
+                    const count = snap.recent_errors ? snap.recent_errors.length : 1;
+                    setFeedback(`Last error (${count} recent): ${snap.last_error}`, true);
+                } else if (snap.job_id > 0) {
+                    const statusLabel = snap.active ? "Running" : "Completed";
+                    setFeedback(
+                        `${statusLabel} ${snap.mode}: ${snap.succeeded} ok, ${snap.failed} failed, avg ${Number(snap.avg_latency_ms || 0).toFixed(2)} ms`,
+                        false
+                    );
                 }
 
-                const key = String(parentID);
-
-                if (!children.has(key)) {
-                    children.set(key, []);
+                if (state.workloadActive) {
+                    startWorkloadPolling();
+                } else {
+                    stopWorkloadPolling();
                 }
-
-                children.get(key).push(span);
             }
 
-            const result = [];
-            const visited = new Set();
-
-            function visit(span, depth) {
-                const key = String(span.SpanID);
-
-                if (visited.has(key)) {
+            async function runSingleSearch() {
+                const queries = parseQueriesInput();
+                const query = queries[0] || "";
+                if (!query) {
+                    setFeedback("Enter a search query first.", true);
                     return;
                 }
 
-                visited.add(key);
-                result.push({ ...span, depth });
+                el.btnSingleSearch.disabled = true;
+                setFeedback(`Sending GET /search?q=${query} through Gateway...`, false);
 
-                for (const child of children.get(key) ?? []) {
-                    visit(child, depth + 1);
+                try {
+                    const res = await fetchDapperJSON("/api/workload/search", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ query })
+                    });
+                    el.gatewayDot.className = "dot ok";
+                    const countText = typeof res.result_count === "number" ? `${res.result_count} items` : "response ok";
+                    const previewLine = res.body_preview ? `\n${res.body_preview}` : "";
+                    setFeedback(
+                        `Single search "${res.query}" -> HTTP ${res.status_code} (${countText}) in ${Number(res.latency_ms).toFixed(2)} ms${previewLine}`,
+                        false
+                    );
+                    schedulePostWorkloadTraceRefresh();
+                } catch (err) {
+                    el.gatewayDot.className = "dot err";
+                    const detail = (err.data && err.data.error) ? err.data.error : err.message;
+                    setFeedback(`Single search failed: ${detail}`, true);
+                } finally {
+                    el.btnSingleSearch.disabled = false;
                 }
             }
 
-            for (const root of roots) {
-                visit(root, 0);
-            }
+            async function startWorkload(options) {
+                const queries = (options && options.queries) || parseQueriesInput();
+                const totalRequests = (options && options.totalRequests != null) ? options.totalRequests : Number(el.wlRequests.value);
+                const concurrency = (options && options.concurrency != null) ? options.concurrency : Number(el.wlConcurrency.value);
+                const intervalMs = (options && options.intervalMs != null) ? options.intervalMs : Number(el.wlInterval.value);
+                const sustained = Boolean(options && options.sustained);
+                const mode = (options && options.mode) || (sustained ? "sustained" : "bounded");
 
-            // Include disconnected spans rather than silently hiding them.
-            for (const span of spans) {
-                if (!visited.has(String(span.SpanID))) {
-                    visit(span, 0);
+                if (queries.length === 0) {
+                    setFeedback("Enter at least one search query.", true);
+                    return;
+                }
+
+                try {
+                    const snap = await fetchDapperJSON("/api/workload/start", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            mode,
+                            queries,
+                            total_requests: sustained ? 0 : totalRequests,
+                            concurrency,
+                            interval_ms: intervalMs,
+                            sustained
+                        })
+                    });
+                    renderWorkloadSnapshot(snap);
+                } catch (err) {
+                    setFeedback(`Could not start workload: ${err.message}`, true);
                 }
             }
 
-            return result;
-        }
-
-        // Format span duration in milliseconds.
-        function formatDuration(start, end) {
-            if (!start || !end) {
-                return "—";
+            async function stopWorkload() {
+                try {
+                    const snap = await fetchDapperJSON("/api/workload/stop", { method: "POST" });
+                    renderWorkloadSnapshot(snap);
+                    schedulePostWorkloadTraceRefresh();
+                } catch (err) {
+                    setFeedback(`Could not stop workload: ${err.message}`, true);
+                }
             }
 
-            const duration = new Date(end) - new Date(start);
-
-            if (!Number.isFinite(duration) || duration < 0) {
-                return "—";
+            async function pollWorkloadStatus() {
+                try {
+                    const wasActive = state.workloadActive;
+                    const snap = await fetchDapperJSON("/api/workload/status");
+                    renderWorkloadSnapshot(snap);
+                    if (wasActive && !snap.active) {
+                        schedulePostWorkloadTraceRefresh();
+                    }
+                } catch (err) {
+                    stopWorkloadPolling();
+                    setFeedback(`Status poll failed: ${err.message}`, true);
+                }
             }
 
-            return `${duration.toFixed(2)} ms`;
-        }
-
-        // Format timestamps for display.
-        function formatTimestamp(value) {
-            if (!value) {
-                return "—";
+            function startWorkloadPolling() {
+                if (state.workloadTimer !== null) return;
+                state.workloadTimer = setInterval(pollWorkloadStatus, 350);
             }
 
-            const date = new Date(value);
+            function stopWorkloadPolling() {
+                if (state.workloadTimer !== null) {
+                    clearInterval(state.workloadTimer);
+                    state.workloadTimer = null;
+                }
+            }
 
-            return Number.isNaN(date.getTime())
-                ? "—"
-                : date.toLocaleString();
-        }
+            function schedulePostWorkloadTraceRefresh() {
+                setTimeout(() => { findTraces(false); }, 400);
+                setTimeout(() => { findTraces(false); }, 1300);
+            }
 
-        // Connect controls to their corresponding actions.
-        document.getElementById("searchButton")
-            .addEventListener("click", findTraces);
+            async function applyPreset(preset) {
+                if (state.workloadActive) {
+                    await stopWorkload();
+                }
 
-        document.getElementById("refreshButton")
-            .addEventListener("click", findTraces);
+                switch (preset) {
+                    case "single":
+                        el.wlQuery.value = "keyboard";
+                        el.wlRequests.value = "1";
+                        el.wlConcurrency.value = "1";
+                        el.wlInterval.value = "0";
+                        await runSingleSearch();
+                        break;
+                    case "repeated":
+                        el.wlQuery.value = "keyboard";
+                        el.wlRequests.value = "20";
+                        el.wlConcurrency.value = "2";
+                        el.wlInterval.value = "0";
+                        await startWorkload({
+                            mode: "cache-hits",
+                            queries: ["keyboard"],
+                            totalRequests: 20,
+                            concurrency: 2,
+                            intervalMs: 0,
+                            sustained: false
+                        });
+                        break;
+                    case "misses":
+                        el.wlQuery.value = "keyboard, mouse, headset, webcam, monitor, chair, hub, stand";
+                        el.wlRequests.value = "16";
+                        el.wlConcurrency.value = "2";
+                        el.wlInterval.value = "0";
+                        await startWorkload({
+                            mode: "cache-misses",
+                            queries: ["keyboard", "mouse", "headset", "webcam", "monitor", "chair", "hub", "stand"],
+                            totalRequests: 16,
+                            concurrency: 2,
+                            intervalMs: 0,
+                            sustained: false
+                        });
+                        break;
+                    case "concurrent":
+                        el.wlQuery.value = "gaming";
+                        el.wlRequests.value = "30";
+                        el.wlConcurrency.value = "10";
+                        el.wlInterval.value = "0";
+                        await startWorkload({
+                            mode: "concurrent",
+                            queries: ["gaming"],
+                            totalRequests: 30,
+                            concurrency: 10,
+                            intervalMs: 0,
+                            sustained: false
+                        });
+                        break;
+                    case "fuzzy":
+                        el.wlQuery.value = "mechanicl keyboard, wireles mouse, gamin headset, bluetoth speaker";
+                        el.wlRequests.value = "8";
+                        el.wlConcurrency.value = "2";
+                        el.wlInterval.value = "0";
+                        await startWorkload({
+                            mode: "fuzzy-search",
+                            queries: ["mechanicl keyboard", "wireles mouse", "gamin headset", "bluetoth speaker"],
+                            totalRequests: 8,
+                            concurrency: 2,
+                            intervalMs: 0,
+                            sustained: false
+                        });
+                        break;
+                    case "sustained":
+                        el.wlQuery.value = "keyboard, mouse, monitor";
+                        el.wlConcurrency.value = "4";
+                        el.wlInterval.value = "150";
+                        await startWorkload({
+                            mode: "sustained",
+                            queries: ["keyboard", "mouse", "monitor"],
+                            concurrency: 4,
+                            intervalMs: 150,
+                            sustained: true
+                        });
+                        break;
+                }
+            }
 
-        initializeTimeRange();
-        findTraces();
+            // Trace explorer
+            async function findTraces(isManual) {
+                if (isManual) {
+                    refreshLiveWindowIfEnabled();
+                } else {
+                    refreshLiveWindowIfEnabled();
+                }
+
+                const startVal = el.startInput.value;
+                const endVal = el.endInput.value;
+                const limit = Number(el.limitInput.value);
+
+                if (!startVal || !endVal || !Number.isInteger(limit) || limit <= 0) {
+                    el.refreshDot.className = "dot err";
+                    el.refreshStatusText.textContent = "Invalid time/limit";
+                    return;
+                }
+
+                const params = new URLSearchParams({
+                    start: new Date(startVal).toISOString(),
+                    end: new Date(endVal).toISOString(),
+                    limit: String(limit)
+                });
+
+                try {
+                    const list = await fetchDapperJSON(`/api/traces?${params}`);
+                    state.traces = Array.isArray(list) ? list : [];
+                    applyTraceFilter();
+
+                    el.traceCountPill.textContent = `${state.traces.length} trace${state.traces.length === 1 ? "" : "s"}`;
+                    el.refreshDot.className = el.autoRefreshToggle.checked ? "dot live" : "dot ok";
+                    el.refreshStatusText.textContent = `Synced ${new Date().toLocaleTimeString([], { hour12: false })}`;
+
+                    if (state.selectedTraceID) {
+                        const match = state.traces.find((t) => String(t.TraceID) === String(state.selectedTraceID));
+                        if (match) {
+                            const sig = `${match.SpanCount}:${match.StartTime}:${match.EndTime}`;
+                            if (sig !== state.selectedTraceSignature) {
+                                state.selectedTraceSignature = sig;
+                                await loadTraceDetails(state.selectedTraceID, true);
+                            }
+                        }
+                    }
+                } catch (err) {
+                    el.refreshDot.className = "dot err";
+                    el.refreshStatusText.textContent = `Refresh error: ${err.message}`;
+                }
+            }
+
+            function applyTraceFilter() {
+                const needle = el.traceFilterInput.value.trim().toLowerCase();
+                if (!needle) {
+                    state.filteredTraces = state.traces.slice();
+                } else {
+                    state.filteredTraces = state.traces.filter((t) =>
+                        String(t.TraceID).toLowerCase().includes(needle)
+                    );
+                }
+                renderTraceList();
+            }
+
+            function renderTraceList() {
+                el.traceList.replaceChildren();
+
+                if (state.filteredTraces.length === 0) {
+                    const empty = document.createElement("div");
+                    empty.className = "empty-state";
+                    empty.textContent = state.traces.length === 0
+                        ? "No traces in this time window. Trigger a search above and wait ~1s for dapperd."
+                        : "No loaded traces match that Trace ID filter. Click Lookup to query storage directly.";
+                    el.traceList.appendChild(empty);
+                    return;
+                }
+
+                for (const item of state.filteredTraces) {
+                    const row = document.createElement("div");
+                    row.className = "trace-item";
+                    if (String(item.TraceID) === String(state.selectedTraceID)) {
+                        row.classList.add("active");
+                    }
+
+                    const top = document.createElement("div");
+                    top.className = "trace-item-top";
+
+                    const idEl = document.createElement("span");
+                    idEl.className = "trace-id-text";
+                    idEl.textContent = String(item.TraceID);
+
+                    const durEl = document.createElement("span");
+                    durEl.className = "dur-badge";
+                    const startMs = parseTimeMs(item.StartTime);
+                    const endMs = parseTimeMs(item.EndTime);
+                    durEl.textContent = (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs)
+                        ? formatMs(endMs - startMs)
+                        : "incomplete";
+
+                    top.append(idEl, durEl);
+
+                    const meta = document.createElement("div");
+                    meta.className = "trace-item-meta";
+                    const startSpan = document.createElement("span");
+                    startSpan.textContent = formatTimestamp(item.StartTime);
+                    const countSpan = document.createElement("span");
+                    countSpan.textContent = `${item.SpanCount} span${item.SpanCount === 1 ? "" : "s"}`;
+                    meta.append(startSpan, countSpan);
+
+                    row.append(top, meta);
+                    row.addEventListener("click", () => {
+                        state.selectedSpanID = null;
+                        state.collapsedSpans.clear();
+                        state.selectedTraceSignature = `${item.SpanCount}:${item.StartTime}:${item.EndTime}`;
+                        loadTraceDetails(item.TraceID, false);
+                    });
+
+                    el.traceList.appendChild(row);
+                }
+            }
+
+            async function loadTraceDetails(traceID, preserveSelection) {
+                state.selectedTraceID = String(traceID);
+                renderTraceList();
+
+                if (!preserveSelection) {
+                    const loading = document.createElement("div");
+                    loading.className = "empty-state";
+                    loading.textContent = `Loading trace ${traceID}...`;
+                    el.traceDetailContainer.replaceChildren(loading);
+                }
+
+                try {
+                    const traceData = await fetchDapperJSON(`/api/traces/${encodeURIComponent(String(traceID))}`);
+                    state.selectedTrace = traceData;
+                    renderTraceVisualization(traceData);
+                } catch (err) {
+                    const errBox = document.createElement("div");
+                    errBox.className = "empty-state";
+                    errBox.textContent = `Failed to load trace ${traceID}: ${err.message}`;
+                    el.traceDetailContainer.replaceChildren(errBox);
+                }
+            }
+
+            // Span normalization: merge any unmerged client/server partial spans sharing SpanID and infer service/operation metadata.
+            function mergeAndEnrichSpans(rawSpans) {
+                const byID = new Map();
+
+                for (const raw of rawSpans || []) {
+                    if (!raw || raw.SpanID == null) continue;
+                    const key = String(raw.SpanID);
+                    const existing = byID.get(key);
+
+                    if (!existing) {
+                        byID.set(key, {
+                            TraceID: String(raw.TraceID ?? ""),
+                            SpanID: key,
+                            ParentID: raw.ParentID != null ? String(raw.ParentID) : null,
+                            Name: raw.Name || "(unnamed span)",
+                            StartTime: raw.StartTime || "",
+                            EndTime: raw.EndTime || "",
+                            Annotations: Array.isArray(raw.Annotations) ? raw.Annotations.slice() : [],
+                            partialRecords: 1
+                        });
+                        continue;
+                    }
+
+                    existing.partialRecords += 1;
+                    if (!existing.ParentID && raw.ParentID != null) {
+                        existing.ParentID = String(raw.ParentID);
+                    }
+                    if ((!existing.Name || existing.Name === "(unnamed span)") && raw.Name) {
+                        existing.Name = raw.Name;
+                    }
+
+                    const curStart = parseTimeMs(existing.StartTime);
+                    const newStart = parseTimeMs(raw.StartTime);
+                    if (Number.isFinite(newStart) && (!Number.isFinite(curStart) || newStart < curStart)) {
+                        existing.StartTime = raw.StartTime;
+                    }
+
+                    const curEnd = parseTimeMs(existing.EndTime);
+                    const newEnd = parseTimeMs(raw.EndTime);
+                    if (Number.isFinite(newEnd) && (!Number.isFinite(curEnd) || newEnd > curEnd)) {
+                        existing.EndTime = raw.EndTime;
+                    }
+
+                    if (Array.isArray(raw.Annotations)) {
+                        existing.Annotations.push(...raw.Annotations);
+                    }
+                }
+
+                const enriched = [];
+                for (const span of byID.values()) {
+                    span.Annotations = deduplicateAndSortAnnotations(span.Annotations);
+                    Object.assign(span, classifySpan(span));
+                    enriched.push(span);
+                }
+
+                return enriched;
+            }
+
+            function deduplicateAndSortAnnotations(annotations) {
+                const seen = new Set();
+                const unique = [];
+                for (const anno of annotations || []) {
+                    if (!anno) continue;
+                    const fieldsKey = anno.Fields ? JSON.stringify(Object.entries(anno.Fields).sort()) : "";
+                    const key = `${anno.Timestamp || ""}|${anno.Message || ""}|${fieldsKey}`;
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    unique.push(anno);
+                }
+                unique.sort((a, b) => {
+                    const ams = parseTimeMs(a.Timestamp);
+                    const bms = parseTimeMs(b.Timestamp);
+                    if (Number.isFinite(ams) && Number.isFinite(bms)) return ams - bms;
+                    if (Number.isFinite(ams)) return -1;
+                    if (Number.isFinite(bms)) return 1;
+                    return 0;
+                });
+                return unique;
+            }
+
+            function classifySpan(span) {
+                let hasClient = false;
+                let hasServer = false;
+                let hasError = false;
+                let url = "";
+                let path = "";
+                let method = "";
+                let statusCode = "";
+
+                for (const a of span.Annotations) {
+                    const msg = a.Message || "";
+                    if (msg === "Client Send" || msg === "Client Recv") hasClient = true;
+                    if (msg === "Server Recv" || msg === "Server Send") hasServer = true;
+                    const f = a.Fields || {};
+                    if (f.url) url = f.url;
+                    if (f.path) path = f.path;
+                    if (f.method) method = f.method;
+                    if (f.status_code) {
+                        statusCode = String(f.status_code);
+                        const num = Number(statusCode);
+                        if ((Number.isFinite(num) && num >= 500) || /Internal Server Error|Bad Gateway|Service Unavailable/i.test(statusCode)) {
+                            hasError = true;
+                        }
+                    }
+                    if (f.error) hasError = true;
+                }
+
+                let rpcMode = "local";
+                if (hasClient && hasServer) rpcMode = "merged";
+                else if (hasClient) rpcMode = "client-only";
+                else if (hasServer) rpcMode = "server-only";
+
+                // Infer service and human-readable operation from actual span/annotation metadata.
+                let service = "unknown";
+                let operation = span.Name || "span";
+                const combinedTarget = `${url} ${path} ${span.Name}`;
+
+                if (span.ParentID == null && !hasClient && !hasServer) {
+                    service = "gateway";
+                    operation = `Gateway (${span.Name || "GET /search"})`;
+                } else if (/\/cache\/|:8083\b/.test(combinedTarget)) {
+                    service = "cache";
+                    const isPut = method === "PUT" || /^PUT\b/.test(span.Name);
+                    if (isPut) {
+                        operation = "Cache PUT";
+                    } else if (statusCode.startsWith("404") || /Not Found/i.test(statusCode)) {
+                        operation = "Cache GET (Miss)";
+                    } else if (statusCode.startsWith("200") || statusCode === "OK") {
+                        operation = "Cache GET (Hit)";
+                    } else {
+                        operation = "Cache GET";
+                    }
+                } else if (/\/products\/search|:8084\b/.test(combinedTarget)) {
+                    service = "catalog";
+                    operation = "Catalog Search";
+                } else if (/\/inventory\/|:8085\b/.test(combinedTarget)) {
+                    service = "inventory";
+                    const match = combinedTarget.match(/\/inventory\/([^?\s]+)/);
+                    operation = match ? `Inventory Lookup (${decodeURIComponent(match[1])})` : "Inventory Lookup";
+                } else if (/\/search\b|:8082\b/.test(combinedTarget)) {
+                    service = "search";
+                    operation = "Search";
+                } else if (/^GET\b|^POST\b|^PUT\b/.test(span.Name)) {
+                    service = "gateway";
+                    operation = span.Name;
+                }
+
+                const startMs = parseTimeMs(span.StartTime);
+                const endMs = parseTimeMs(span.EndTime);
+                const durationMs = (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs)
+                    ? (endMs - startMs)
+                    : NaN;
+
+                return {
+                    service,
+                    operation,
+                    rpcMode,
+                    hasClient,
+                    hasServer,
+                    hasError,
+                    statusCode,
+                    startMs,
+                    endMs,
+                    durationMs
+                };
+            }
+
+            // Build parent-child tree and preserve orphans gracefully.
+            function buildSpanTree(spans) {
+                const byID = new Map();
+                for (const s of spans) {
+                    byID.set(s.SpanID, { ...s, children: [], isOrphan: false });
+                }
+
+                const roots = [];
+                for (const node of byID.values()) {
+                    if (node.ParentID && byID.has(node.ParentID) && node.ParentID !== node.SpanID) {
+                        byID.get(node.ParentID).children.push(node);
+                    } else {
+                        if (node.ParentID) {
+                            node.isOrphan = true;
+                        }
+                        roots.push(node);
+                    }
+                }
+
+                const compareNodes = (a, b) => {
+                    if (Number.isFinite(a.startMs) && Number.isFinite(b.startMs) && a.startMs !== b.startMs) {
+                        return a.startMs - b.startMs;
+                    }
+                    return a.SpanID.localeCompare(b.SpanID);
+                };
+
+                const sortRecursive = (nodes) => {
+                    nodes.sort(compareNodes);
+                    for (const n of nodes) {
+                        sortRecursive(n.children);
+                    }
+                };
+                sortRecursive(roots);
+
+                // Flatten visible tree according to collapsed state.
+                const flatVisible = [];
+                const allSpanIDs = new Set();
+                const visited = new Set();
+
+                function walk(node, depth) {
+                    if (visited.has(node.SpanID)) return;
+                    visited.add(node.SpanID);
+                    allSpanIDs.add(node.SpanID);
+
+                    flatVisible.push({ node, depth });
+                    if (!state.collapsedSpans.has(node.SpanID)) {
+                        for (const child of node.children) {
+                            walk(child, depth + 1);
+                        }
+                    }
+                }
+
+                for (const root of roots) {
+                    walk(root, 0);
+                }
+
+                return { roots, flatVisible, byID, allSpanIDs };
+            }
+
+            function renderTraceVisualization(traceData) {
+                el.traceDetailContainer.replaceChildren();
+
+                const rawSpans = Array.isArray(traceData && traceData.Spans) ? traceData.Spans : [];
+                if (rawSpans.length === 0) {
+                    const empty = document.createElement("div");
+                    empty.className = "empty-state";
+                    empty.textContent = `No spans stored for trace ${traceData ? traceData.TraceID : state.selectedTraceID}.`;
+                    el.traceDetailContainer.appendChild(empty);
+                    return;
+                }
+
+                const spans = mergeAndEnrichSpans(rawSpans);
+                const tree = buildSpanTree(spans);
+
+                // Ensure selectedSpanID defaults to first span if missing/invalid.
+                if (!state.selectedSpanID || !tree.byID.has(state.selectedSpanID)) {
+                    state.selectedSpanID = tree.flatVisible.length > 0 ? tree.flatVisible[0].node.SpanID : spans[0].SpanID;
+                }
+
+                // Compute global timeline bounds from actual span timestamps.
+                let minStart = Infinity;
+                let maxEnd = -Infinity;
+                let mergedCount = 0;
+                let partialCount = 0;
+                for (const s of spans) {
+                    if (Number.isFinite(s.startMs)) {
+                        if (s.startMs < minStart) minStart = s.startMs;
+                        if (!Number.isFinite(s.endMs) && s.startMs > maxEnd) maxEnd = s.startMs;
+                    }
+                    if (Number.isFinite(s.endMs) && s.endMs > maxEnd) {
+                        maxEnd = s.endMs;
+                    }
+                    if (s.rpcMode === "merged") mergedCount++;
+                    if (s.rpcMode === "client-only" || s.rpcMode === "server-only") partialCount++;
+                }
+
+                const hasBounds = Number.isFinite(minStart) && Number.isFinite(maxEnd);
+                const totalMs = hasBounds ? Math.max(maxEnd - minStart, 0.01) : 1;
+
+                el.vizSubtitle.textContent = `Trace ${traceData.TraceID} (${spans.length} logical spans from ${rawSpans.length} stored records)`;
+
+                // Summary bar
+                const summaryBar = document.createElement("div");
+                summaryBar.className = "trace-summary-bar";
+                const summaryItems = [
+                    ["Trace ID", String(traceData.TraceID)],
+                    ["Start Time", hasBounds ? formatDateTime(new Date(minStart).toISOString()) : "—"],
+                    ["Total Duration", hasBounds ? formatMs(maxEnd - minStart) : "—"],
+                    ["Logical Spans", String(spans.length)],
+                    ["Merged Client+Server", `${mergedCount}`],
+                    ["Partial-Only RPCs", `${partialCount}`]
+                ];
+                for (const [k, v] of summaryItems) {
+                    const box = document.createElement("div");
+                    box.className = "summary-kv";
+                    const ke = document.createElement("span");
+                    ke.className = "summary-k";
+                    ke.textContent = k;
+                    const ve = document.createElement("span");
+                    ve.className = "summary-v";
+                    ve.textContent = v;
+                    box.append(ke, ve);
+                    summaryBar.appendChild(box);
+                }
+                el.traceDetailContainer.appendChild(summaryBar);
+
+                // Dynamic service call path derived from actual spans
+                const flowBar = buildServiceFlowBar(spans);
+                el.traceDetailContainer.appendChild(flowBar);
+
+                // Board (Tree + Waterfall / Tree / Waterfall)
+                const board = document.createElement("div");
+                board.className = "trace-board";
+
+                const modeClass = state.viewMode === "tree"
+                    ? "tree-only"
+                    : state.viewMode === "waterfall"
+                        ? "waterfall-only"
+                        : "";
+
+                const header = document.createElement("div");
+                header.className = `board-header ${modeClass}`.trim();
+
+                if (state.viewMode === "tree") {
+                    for (const col of ["Service / Operation Hierarchy", "Duration", "RPC Record", "Span ID"]) {
+                        const cell = document.createElement("div");
+                        cell.textContent = col;
+                        header.appendChild(cell);
+                    }
+                } else if (state.viewMode === "waterfall") {
+                    const c1 = document.createElement("div");
+                    c1.textContent = "Operation";
+                    const c2 = document.createElement("div");
+                    c2.textContent = "Duration";
+                    const c3 = buildAxisTicks(hasBounds ? (maxEnd - minStart) : 0);
+                    header.append(c1, c2, c3);
+                } else {
+                    const c1 = document.createElement("div");
+                    c1.textContent = "Span Hierarchy (Service / Operation)";
+                    const c2 = document.createElement("div");
+                    c2.textContent = "Duration";
+                    const c3 = buildAxisTicks(hasBounds ? (maxEnd - minStart) : 0);
+                    header.append(c1, c2, c3);
+                }
+                board.appendChild(header);
+
+                for (const { node, depth } of tree.flatVisible) {
+                    const row = document.createElement("div");
+                    row.className = `span-row ${modeClass}`.trim();
+                    if (node.SpanID === state.selectedSpanID) {
+                        row.classList.add("selected");
+                    }
+
+                    row.addEventListener("click", () => {
+                        state.selectedSpanID = node.SpanID;
+                        renderTraceVisualization(traceData);
+                    });
+
+                    if (state.viewMode === "tree") {
+                        row.appendChild(buildTreeCell(node, depth, traceData));
+                        row.appendChild(buildDurationCell(node));
+                        row.appendChild(buildRPCModeCell(node));
+                        row.appendChild(buildSpanIDCell(node));
+                    } else if (state.viewMode === "waterfall") {
+                        row.appendChild(buildCompactLabelCell(node));
+                        row.appendChild(buildDurationCell(node));
+                        row.appendChild(buildWaterfallCell(node, minStart, totalMs, hasBounds));
+                    } else {
+                        row.appendChild(buildTreeCell(node, depth, traceData));
+                        row.appendChild(buildDurationCell(node));
+                        row.appendChild(buildWaterfallCell(node, minStart, totalMs, hasBounds));
+                    }
+
+                    board.appendChild(row);
+                }
+
+                el.traceDetailContainer.appendChild(board);
+
+                // Span detail inspector
+                const selectedNode = tree.byID.get(state.selectedSpanID);
+                if (selectedNode) {
+                    el.traceDetailContainer.appendChild(buildSpanInspector(selectedNode, minStart));
+                }
+            }
+
+            function buildServiceFlowBar(spans) {
+                const bar = document.createElement("div");
+                bar.className = "service-flow";
+
+                const label = document.createElement("span");
+                label.className = "presets-label";
+                label.textContent = "Observed flow:";
+                bar.appendChild(label);
+
+                const counts = new Map();
+                for (const s of spans) {
+                    counts.set(s.service, (counts.get(s.service) || 0) + 1);
+                }
+
+                const order = ["gateway", "search", "cache", "catalog", "inventory", "unknown"];
+                const present = order.filter((svc) => counts.has(svc));
+                present.forEach((svc, idx) => {
+                    if (idx > 0) {
+                        const sep = document.createElement("span");
+                        sep.style.color = "var(--text-dim)";
+                        sep.textContent = "→";
+                        bar.appendChild(sep);
+                    }
+                    const badge = document.createElement("span");
+                    badge.className = `svc-badge svc-${svc}`;
+                    const c = counts.get(svc);
+                    badge.textContent = c > 1 ? `${svc} ×${c}` : svc;
+                    bar.appendChild(badge);
+                });
+
+                return bar;
+            }
+
+            function buildAxisTicks(spanMs) {
+                const ticks = document.createElement("div");
+                ticks.className = "axis-ticks";
+                const marks = [0, 0.25, 0.5, 0.75, 1];
+                for (const m of marks) {
+                    const t = document.createElement("span");
+                    t.textContent = formatMs(spanMs * m);
+                    ticks.appendChild(t);
+                }
+                return ticks;
+            }
+
+            function buildTreeCell(node, depth, traceData) {
+                const cell = document.createElement("div");
+                cell.className = "span-tree-cell";
+
+                for (let i = 0; i < depth; i++) {
+                    const guide = document.createElement("span");
+                    guide.className = "indent-guide";
+                    cell.appendChild(guide);
+                }
+
+                if (node.children.length > 0) {
+                    const toggle = document.createElement("button");
+                    toggle.type = "button";
+                    toggle.className = "toggle-btn";
+                    const collapsed = state.collapsedSpans.has(node.SpanID);
+                    toggle.textContent = collapsed ? "+" : "-";
+                    toggle.title = collapsed ? "Expand child spans" : "Collapse child spans";
+                    toggle.addEventListener("click", (e) => {
+                        e.stopPropagation();
+                        if (state.collapsedSpans.has(node.SpanID)) {
+                            state.collapsedSpans.delete(node.SpanID);
+                        } else {
+                            state.collapsedSpans.add(node.SpanID);
+                        }
+                        renderTraceVisualization(traceData);
+                    });
+                    cell.appendChild(toggle);
+                } else {
+                    const spacer = document.createElement("span");
+                    spacer.className = "toggle-spacer";
+                    cell.appendChild(spacer);
+                }
+
+                const wrap = document.createElement("div");
+                wrap.className = "span-label-wrap";
+
+                const svc = document.createElement("span");
+                svc.className = `svc-badge svc-${node.service}`;
+                svc.textContent = node.service;
+                wrap.appendChild(svc);
+
+                const op = document.createElement("span");
+                op.className = "op-title";
+                op.textContent = node.operation;
+                wrap.appendChild(op);
+
+                if (node.Name && node.Name !== node.operation) {
+                    const raw = document.createElement("span");
+                    raw.className = "raw-name";
+                    raw.textContent = node.Name;
+                    wrap.appendChild(raw);
+                }
+
+                if (node.isOrphan) {
+                    const tag = document.createElement("span");
+                    tag.className = "tag partial";
+                    tag.textContent = "orphan";
+                    wrap.appendChild(tag);
+                } else if (node.hasError) {
+                    const tag = document.createElement("span");
+                    tag.className = "tag err";
+                    tag.textContent = "error";
+                    wrap.appendChild(tag);
+                }
+
+                cell.appendChild(wrap);
+                return cell;
+            }
+
+            function buildCompactLabelCell(node) {
+                const cell = document.createElement("div");
+                cell.className = "span-label-wrap";
+                const svc = document.createElement("span");
+                svc.className = `svc-badge svc-${node.service}`;
+                svc.textContent = node.service;
+                const op = document.createElement("span");
+                op.className = "op-title";
+                op.textContent = node.operation;
+                cell.append(svc, op);
+                return cell;
+            }
+
+            function buildDurationCell(node) {
+                const cell = document.createElement("div");
+                cell.className = "span-dur-cell";
+                cell.textContent = formatMs(node.durationMs);
+                return cell;
+            }
+
+            function buildRPCModeCell(node) {
+                const cell = document.createElement("div");
+                cell.className = "span-meta-cell";
+                const tag = document.createElement("span");
+                if (node.rpcMode === "merged") {
+                    tag.className = "tag merged";
+                    tag.textContent = "client+server";
+                } else if (node.rpcMode === "client-only" || node.rpcMode === "server-only") {
+                    tag.className = "tag partial";
+                    tag.textContent = node.rpcMode;
+                } else {
+                    tag.className = "tag";
+                    tag.textContent = "root/local";
+                }
+                cell.appendChild(tag);
+                return cell;
+            }
+
+            function buildSpanIDCell(node) {
+                const cell = document.createElement("div");
+                cell.className = "span-meta-cell";
+                cell.textContent = node.SpanID;
+                return cell;
+            }
+
+            function buildWaterfallCell(node, minStart, totalMs, hasBounds) {
+                const track = document.createElement("div");
+                track.className = "waterfall-track";
+
+                for (const pct of [25, 50, 75]) {
+                    const line = document.createElement("div");
+                    line.className = "waterfall-gridline";
+                    line.style.left = `${pct}%`;
+                    track.appendChild(line);
+                }
+
+                if (!hasBounds || !Number.isFinite(node.startMs)) {
+                    const bar = document.createElement("div");
+                    bar.className = "waterfall-bar incomplete";
+                    bar.style.left = "0%";
+                    bar.style.width = "100%";
+                    track.appendChild(bar);
+                    return track;
+                }
+
+                const startOffset = Math.max(0, node.startMs - minStart);
+                const leftPct = Math.min(99, (startOffset / totalMs) * 100);
+                const bar = document.createElement("div");
+
+                if (!Number.isFinite(node.endMs) || node.endMs < node.startMs) {
+                    bar.className = "waterfall-bar incomplete";
+                    bar.style.left = `${leftPct}%`;
+                    bar.style.width = `${Math.max(4, 100 - leftPct)}%`;
+                    bar.title = "Incomplete span (missing EndTime)";
+                } else {
+                    const spanDur = node.endMs - node.startMs;
+                    const widthPct = Math.max(0.8, Math.min(100 - leftPct, (spanDur / totalMs) * 100));
+                    bar.className = `waterfall-bar ${node.hasError ? "bar-error" : `bar-${node.service}`}`;
+                    bar.style.left = `${leftPct}%`;
+                    bar.style.width = `${widthPct}%`;
+                    bar.title = `${node.operation}: ${formatMs(spanDur)} (+${formatMs(startOffset)})`;
+                }
+                track.appendChild(bar);
+
+                // Plot RPC annotation markers (Client Send, Server Recv, Server Send, Client Recv)
+                for (const anno of node.Annotations) {
+                    const ms = parseTimeMs(anno.Timestamp);
+                    if (!Number.isFinite(ms)) continue;
+                    const pct = Math.max(0, Math.min(99.5, ((ms - minStart) / totalMs) * 100));
+                    const marker = document.createElement("div");
+                    marker.className = "waterfall-marker";
+                    marker.style.left = `${pct}%`;
+                    marker.title = `${anno.Message} (+${formatMs(ms - minStart)})`;
+                    track.appendChild(marker);
+                }
+
+                return track;
+            }
+
+            function buildSpanInspector(span, traceMinStart) {
+                const box = document.createElement("div");
+                box.className = "inspector";
+
+                const head = document.createElement("div");
+                head.className = "panel-header";
+                const title = document.createElement("h3");
+                title.className = "panel-title";
+                title.textContent = `Span Inspector: ${span.operation}`;
+
+                const badge = document.createElement("span");
+                badge.className = `tag ${span.rpcMode === "merged" ? "merged" : (span.rpcMode === "local" ? "" : "partial")}`;
+                badge.textContent = span.rpcMode === "merged"
+                    ? "Merged client + server record"
+                    : span.rpcMode === "local"
+                        ? "Root / local span"
+                        : `Partial (${span.rpcMode})`;
+                head.append(title, badge);
+                box.appendChild(head);
+
+                const grid = document.createElement("div");
+                grid.className = "inspector-grid";
+
+                const relStart = (Number.isFinite(span.startMs) && Number.isFinite(traceMinStart))
+                    ? `+${formatMs(span.startMs - traceMinStart)}`
+                    : "—";
+
+                const meta = [
+                    ["Trace ID", span.TraceID],
+                    ["Span ID", span.SpanID],
+                    ["Parent ID", span.ParentID || "(root)"],
+                    ["Service", span.service],
+                    ["Raw Name", span.Name],
+                    ["Start Offset", relStart],
+                    ["Start Time", formatDateTime(span.StartTime)],
+                    ["End Time", formatDateTime(span.EndTime)],
+                    ["Duration", formatMs(span.durationMs)]
+                ];
+                for (const [k, v] of meta) {
+                    const cell = document.createElement("div");
+                    cell.className = "summary-kv";
+                    const ke = document.createElement("span");
+                    ke.className = "summary-k";
+                    ke.textContent = k;
+                    const ve = document.createElement("span");
+                    ve.className = "summary-v";
+                    ve.textContent = v;
+                    cell.append(ke, ve);
+                    grid.appendChild(cell);
+                }
+                box.appendChild(grid);
+
+                const annoLabel = document.createElement("label");
+                annoLabel.textContent = `RPC Events & Annotations (${span.Annotations.length})`;
+                box.appendChild(annoLabel);
+
+                if (span.Annotations.length === 0) {
+                    const none = document.createElement("div");
+                    none.className = "panel-subtitle";
+                    none.textContent = "No annotations recorded on this span.";
+                    box.appendChild(none);
+                    return box;
+                }
+
+                const table = document.createElement("table");
+                table.className = "anno-table";
+                const thead = document.createElement("thead");
+                const hr = document.createElement("tr");
+                for (const h of ["Offset", "Timestamp", "Event / Message", "Fields"]) {
+                    const th = document.createElement("th");
+                    th.textContent = h;
+                    hr.appendChild(th);
+                }
+                thead.appendChild(hr);
+                table.appendChild(thead);
+
+                const tbody = document.createElement("tbody");
+                for (const anno of span.Annotations) {
+                    const tr = document.createElement("tr");
+
+                    const ams = parseTimeMs(anno.Timestamp);
+                    const offTd = document.createElement("td");
+                    offTd.className = "span-meta-cell";
+                    offTd.textContent = (Number.isFinite(ams) && Number.isFinite(traceMinStart))
+                        ? `+${formatMs(ams - traceMinStart)}`
+                        : "—";
+
+                    const tsTd = document.createElement("td");
+                    tsTd.className = "span-meta-cell";
+                    tsTd.textContent = formatTimestamp(anno.Timestamp);
+
+                    const msgTd = document.createElement("td");
+                    msgTd.textContent = anno.Message || "—";
+
+                    const fieldsTd = document.createElement("td");
+                    const entries = anno.Fields ? Object.entries(anno.Fields).sort() : [];
+                    if (entries.length === 0) {
+                        fieldsTd.textContent = "—";
+                    } else {
+                        for (const [fk, fv] of entries) {
+                            const pill = document.createElement("span");
+                            pill.className = "kv-pill";
+                            pill.textContent = `${fk}=${fv}`;
+                            fieldsTd.appendChild(pill);
+                        }
+                    }
+
+                    tr.append(offTd, tsTd, msgTd, fieldsTd);
+                    tbody.appendChild(tr);
+                }
+                table.appendChild(tbody);
+                box.appendChild(table);
+                return box;
+            }
+
+            // Polling controls
+            function syncTracePolling() {
+                if (state.traceTimer !== null) {
+                    clearInterval(state.traceTimer);
+                    state.traceTimer = null;
+                }
+                if (el.autoRefreshToggle.checked && !document.hidden) {
+                    state.traceTimer = setInterval(() => { findTraces(false); }, 2000);
+                }
+            }
+
+            // Event wiring
+            el.btnSingleSearch.addEventListener("click", runSingleSearch);
+            el.btnStartLoad.addEventListener("click", () => startWorkload(null));
+            el.btnStopLoad.addEventListener("click", stopWorkload);
+
+            document.querySelectorAll("[data-preset]").forEach((btn) => {
+                btn.addEventListener("click", () => applyPreset(btn.dataset.preset));
+            });
+
+            document.querySelectorAll("[data-range]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    applyQuickRange(btn.dataset.range);
+                    findTraces(false);
+                });
+            });
+
+            el.startInput.addEventListener("change", () => { el.liveWindowToggle.checked = false; });
+            el.endInput.addEventListener("change", () => { el.liveWindowToggle.checked = false; });
+            el.btnRefreshTraces.addEventListener("click", () => findTraces(true));
+            el.autoRefreshToggle.addEventListener("change", syncTracePolling);
+            el.traceFilterInput.addEventListener("input", applyTraceFilter);
+
+            el.btnLookupTrace.addEventListener("click", () => {
+                const raw = el.traceFilterInput.value.trim();
+                if (/^\d+$/.test(raw)) {
+                    state.selectedSpanID = null;
+                    state.collapsedSpans.clear();
+                    loadTraceDetails(raw, false);
+                } else {
+                    applyTraceFilter();
+                }
+            });
+
+            el.traceFilterInput.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") {
+                    el.btnLookupTrace.click();
+                }
+            });
+
+            document.querySelectorAll("[data-view]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    state.viewMode = btn.dataset.view;
+                    document.querySelectorAll("[data-view]").forEach((b) => {
+                        b.classList.toggle("active", b.dataset.view === state.viewMode);
+                    });
+                    if (state.selectedTrace) {
+                        renderTraceVisualization(state.selectedTrace);
+                    }
+                });
+            });
+
+            el.btnExpandAll.addEventListener("click", () => {
+                state.collapsedSpans.clear();
+                if (state.selectedTrace) {
+                    renderTraceVisualization(state.selectedTrace);
+                }
+            });
+
+            el.btnCollapseAll.addEventListener("click", () => {
+                if (!state.selectedTrace || !state.selectedTrace.Spans) return;
+                const spans = mergeAndEnrichSpans(state.selectedTrace.Spans);
+                const tree = buildSpanTree(spans);
+                state.collapsedSpans.clear();
+                for (const node of tree.byID.values()) {
+                    if (node.children.length > 0) {
+                        state.collapsedSpans.add(node.SpanID);
+                    }
+                }
+                renderTraceVisualization(state.selectedTrace);
+            });
+
+            document.addEventListener("visibilitychange", () => {
+                syncTracePolling();
+                if (!document.hidden && el.autoRefreshToggle.checked) {
+                    findTraces(false);
+                }
+            });
+
+            // Initialize dashboard
+            applyQuickRange("15m");
+            loadConfig();
+            pollWorkloadStatus();
+            findTraces(false);
+            syncTracePolling();
+        })();
     </script>
 </body>
 </html>

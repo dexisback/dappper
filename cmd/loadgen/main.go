@@ -3,15 +3,15 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"strconv"
-	"sync"
-	"sync/atomic"
+	"strings" // NEW: Derive base gateway URL cleanly when TARGET_URL is overridden.
 	"time"
+
+	"github.com/dexisback/dappper/internal/app/loadgen" // NEW: Reuse the shared workload runner.
 )
 
 //generates concurrent HTTP requests for our app
@@ -31,89 +31,45 @@ func main() {
 		log.Fatal("CONCURRENCY and TOTAL_REQUESTS must be greater than zero")
 	}
 
-	client := &http.Client{ //shared http client reuses connections across workers
-		Timeout: timeout,
+	// CHANGED: Reuse internal/app/loadgen instead of duplicating the worker pool and atomic stats.
+	baseURL := "http://localhost:8080"
+	if parsed, err := url.Parse(targetURL); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+		basePath := strings.TrimSuffix(parsed.Path, "/search")
+		baseURL = parsed.Scheme + "://" + parsed.Host + strings.TrimRight(basePath, "/")
+		if q := parsed.Query().Get("q"); q != "" {
+			query = q
+		}
 	}
 
-	var ( //shared counters across concurrent workers (atomic)
-		successes atomic.Int64
-		failures  atomic.Int64
-		totalTime atomic.Int64
-	)
-
-	jobs := make(chan struct{}) //each worker processes a portion of the total requests
-	var workers sync.WaitGroup
-
-	start := time.Now()
-
-	for i := 0; i < concurrency; i++ {
-		workers.Add(1)
-
-		go func() {
-			defer workers.Done()
-
-			for range jobs {
-				requestStart := time.Now()
-
-				req, err := http.NewRequestWithContext( //create an independent request for each iteration
-					context.Background(),
-					http.MethodGet,
-					targetURL,
-					nil,
-				)
-				if err != nil {
-					failures.Add(1)
-					continue
-				}
-
-				resp, err := client.Do(req)
-				if err != nil {
-					failures.Add(1)
-					continue
-				}
-
-				// drain and close the response body to enable connection reuse.
-				_, _ = io.Copy(io.Discard, resp.Body)
-				_ = resp.Body.Close()
-
-				totalTime.Add(time.Since(requestStart).Nanoseconds())
-
-				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-					successes.Add(1)
-				} else {
-					failures.Add(1)
-				}
-			}
-		}()
+	runner, err := loadgen.NewRunner(baseURL, &http.Client{Timeout: timeout})
+	if err != nil {
+		log.Fatalf("initialize loadgen runner: %v", err)
 	}
 
-	//dispatch exactly totalrequest jobs
-	for i := 0; i < totalRequests; i++ {
-		jobs <- struct{}{}
+	snapshot, err := runner.RunBlocking(context.Background(), loadgen.JobConfig{
+		Mode:          "cli",
+		Queries:       []string{query},
+		TotalRequests: totalRequests,
+		Concurrency:   concurrency,
+		Timeout:       timeout,
+	})
+	if err != nil {
+		log.Fatalf("run loadgen: %v", err)
 	}
 
-	close(jobs)
-	workers.Wait()
-
-	elapsed := time.Since(start)
-	completed := successes.Load() + failures.Load()
-
-	var averageLatency time.Duration
-	if completed > 0 {
-		averageLatency = time.Duration(totalTime.Load() / completed)
-	}
+	elapsed := time.Duration(snapshot.ElapsedMs) * time.Millisecond
+	averageLatency := time.Duration(snapshot.AvgLatencyMs * float64(time.Millisecond))
 
 	//print the kundli
 	fmt.Println("\n--- Load Test Results ---")
 	fmt.Printf("Target:          %s\n", targetURL)
 	fmt.Printf("Total requests:  %d\n", totalRequests)
 	fmt.Printf("Concurrency:     %d\n", concurrency)
-	fmt.Printf("Successful:      %d\n", successes.Load())
-	fmt.Printf("Failed:          %d\n", failures.Load())
+	fmt.Printf("Successful:      %d\n", snapshot.Succeeded)
+	fmt.Printf("Failed:          %d\n", snapshot.Failed)
 	fmt.Printf("Total duration:  %s\n", elapsed)
 	fmt.Printf("Average latency: %s\n", averageLatency)
-	fmt.Printf("Throughput:      %.2f requests/sec\n",
-		float64(completed)/elapsed.Seconds())
+	fmt.Printf("Throughput:      %.2f requests/sec\n", snapshot.RPS)
 }
 
 func getEnv(key, fallback string) string {

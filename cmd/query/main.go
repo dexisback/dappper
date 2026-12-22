@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv" // NEW: Parse sampling probabilities for /api/config metadata.
 	"syscall"
 	"time"
 
@@ -35,9 +36,14 @@ func run() error {
 
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
-		// CHANGED: Use :8086 by default to avoid conflicting with cmd/gateway on :8080.
-		addr = ":8086"
+		// CHANGED: Bind to loopback 127.0.0.1:8086 by default to keep the dashboard local and avoid Gateway (:8080).
+		addr = "127.0.0.1:8086"
 	}
+
+	// NEW: Read configured service endpoints and sampling rates surfaced on /api/config.
+	gatewayURL := envOrDefault("GATEWAY_URL", "http://localhost:8080")
+	runtimeRate := floatEnv("TRACE_SAMPLE_RATE", floatEnv("RUNTIME_SAMPLING_PROBABILITY", 1.0))
+	collectionRate := floatEnv("COLLECTOR_SAMPLE_RATE", floatEnv("COLLECTION_SAMPLING_PROBABILITY", 1.0))
 
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil { //ensure the db actually exists
 		return fmt.Errorf("create database directory: %w", err)
@@ -74,10 +80,29 @@ func run() error {
 		return fmt.Errorf("initialize index service: %w", err)
 	}
 
-	handler, err := ui.NewHandler(queryService, indexService)
+	// CHANGED: Wire local Gateway URL and system metadata into the UI handler.
+	handler, err := ui.NewHandler(
+		queryService,
+		indexService,
+		ui.WithGatewayURL(gatewayURL),
+		ui.WithSystemConfig(ui.SystemConfig{
+			QueryAddr:            addr,
+			GatewayURL:           gatewayURL,
+			CollectorURL:         envOrDefault("COLLECTOR_URL", "http://localhost:8081"),
+			SearchURL:            envOrDefault("SEARCH_URL", "http://localhost:8082"),
+			CacheURL:             envOrDefault("CACHE_URL", "http://localhost:8083"),
+			CatalogURL:           envOrDefault("CATALOG_URL", "http://localhost:8084"),
+			InventoryURL:         envOrDefault("INVENTORY_URL", "http://localhost:8085"),
+			TraceDir:             envOrDefault("TRACE_DIR", "data/traces"),
+			DatabasePath:         dbPath,
+			RuntimeSampleRate:    runtimeRate,
+			CollectionSampleRate: collectionRate,
+		}),
+	)
 	if err != nil {
 		return fmt.Errorf("initialize UI handler: %w", err)
 	}
+	defer handler.Close() // NEW: Stop any running workload job on shutdown.
 
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)
@@ -127,4 +152,25 @@ func run() error {
 	}
 
 	return nil
+}
+
+// NEW: envOrDefault reads an environment variable with a fallback.
+func envOrDefault(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
+
+// NEW: floatEnv parses a floating-point environment variable for configuration display.
+func floatEnv(key string, fallback float64) float64 {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.ParseFloat(value, 64)
+	if err != nil {
+		return fallback
+	}
+	return parsed
 }
