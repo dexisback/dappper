@@ -1,1 +1,550 @@
 <!--lists traces within a time range, and gives the functionality to select a trace -> inspect its spans + parent-child relationships + timestamps + annotations-->
+
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dapper Trace Viewer</title>
+
+    <!-- Basic styling for the trace viewer. -->
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 24px;
+            background: #101318;
+            color: #e5e7eb;
+            font-family: system-ui, sans-serif;
+        }
+
+        header {
+            margin-bottom: 24px;
+        }
+
+        h1, h2, h3 {
+            margin-top: 0;
+        }
+
+        h1 {
+            font-size: 24px;
+        }
+
+        .muted {
+            color: #9ca3af;
+        }
+
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: end;
+            gap: 12px;
+            padding: 16px;
+            background: #1b2028;
+            border: 1px solid #303743;
+            border-radius: 8px;
+            margin-bottom: 24px;
+        }
+
+        .field {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        label {
+            font-size: 12px;
+            color: #9ca3af;
+        }
+
+        input, button {
+            padding: 9px 12px;
+            border-radius: 5px;
+            border: 1px solid #3b4350;
+            background: #171b22;
+            color: #e5e7eb;
+        }
+
+        button {
+            cursor: pointer;
+            background: #2563eb;
+            border-color: #2563eb;
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+            gap: 20px;
+        }
+
+        .panel {
+            background: #1b2028;
+            border: 1px solid #303743;
+            border-radius: 8px;
+            padding: 16px;
+            min-width: 0;
+        }
+
+        .trace-item {
+            padding: 12px;
+            border-bottom: 1px solid #303743;
+            cursor: pointer;
+            overflow-wrap: anywhere;
+        }
+
+        .trace-item:hover,
+        .trace-item.active {
+            background: #293344;
+        }
+
+        .trace-id {
+            font-family: monospace;
+            color: #93c5fd;
+        }
+
+        .trace-meta {
+            margin-top: 6px;
+            font-size: 12px;
+            color: #9ca3af;
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        th, td {
+            text-align: left;
+            padding: 10px;
+            border-bottom: 1px solid #303743;
+            white-space: nowrap;
+        }
+
+        th {
+            color: #9ca3af;
+            font-weight: 500;
+        }
+
+        .span-name {
+            font-weight: 600;
+        }
+
+        .annotations {
+            white-space: normal;
+            min-width: 220px;
+        }
+
+        .annotation {
+            margin: 4px 0;
+            color: #a5b4fc;
+            font-family: monospace;
+            font-size: 12px;
+        }
+
+        .status {
+            margin: 12px 0;
+            color: #9ca3af;
+            font-size: 13px;
+        }
+
+        .error {
+            color: #fca5a5;
+        }
+
+        .empty {
+            color: #9ca3af;
+            padding: 20px 0;
+        }
+
+        @media (max-width: 850px) {
+            .layout {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <h1>Dapper Trace Viewer</h1>
+        <p class="muted">Distributed request traces and span inspection</p>
+    </header>
+
+    <!-- Time-range controls for trace discovery. -->
+    <section class="controls">
+        <div class="field">
+            <label for="start">Start time</label>
+            <input id="start" type="datetime-local">
+        </div>
+
+        <div class="field">
+            <label for="end">End time</label>
+            <input id="end" type="datetime-local">
+        </div>
+
+        <div class="field">
+            <label for="limit">Limit</label>
+            <input id="limit" type="number" min="1" value="100">
+        </div>
+
+        <button id="searchButton">Find traces</button>
+        <button id="refreshButton">Refresh</button>
+    </section>
+
+    <div id="status" class="status">Loading traces...</div>
+
+    <!-- Trace list and selected trace details. -->
+    <main class="layout">
+        <section class="panel">
+            <h2>Traces</h2>
+            <div id="traceList" class="empty">No traces loaded.</div>
+        </section>
+
+        <section class="panel">
+            <h2>Trace details</h2>
+            <div id="traceDetails" class="empty">
+                Select a trace to inspect its spans.
+            </div>
+        </section>
+    </main>
+
+    <!-- Browser-side API integration and rendering. -->
+    <script>
+        const traceList = document.getElementById("traceList");
+        const traceDetails = document.getElementById("traceDetails");
+        const status = document.getElementById("status");
+
+        const startInput = document.getElementById("start");
+        const endInput = document.getElementById("end");
+        const limitInput = document.getElementById("limit");
+
+        let traces = [];
+        let selectedTraceID = null;
+
+        // Convert a Date into the local datetime-local input format.
+        function toLocalInputValue(date) {
+            const offset = date.getTimezoneOffset() * 60000;
+            return new Date(date.getTime() - offset)
+                .toISOString()
+                .slice(0, 16);
+        }
+
+        // Initialize the time range to the previous hour.
+        function initializeTimeRange() {
+            const now = new Date();
+            const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+
+            startInput.value = toLocalInputValue(oneHourAgo);
+            endInput.value = toLocalInputValue(now);
+        }
+
+        // Convert the local input value into an RFC3339-compatible timestamp.
+        function toISOString(value) {
+            return new Date(value).toISOString();
+        }
+
+        // Fetch trace summaries from the DAPI endpoint.
+        async function findTraces() {
+            const start = startInput.value;
+            const end = endInput.value;
+            const limit = Number(limitInput.value);
+
+            if (!start || !end || !Number.isInteger(limit) || limit <= 0) {
+                status.textContent = "Enter a valid time range and positive limit.";
+                status.className = "status error";
+                return;
+            }
+
+            const params = new URLSearchParams({
+                start: toISOString(start),
+                end: toISOString(end),
+                limit: String(limit)
+            });
+
+            status.textContent = "Loading traces...";
+            status.className = "status";
+
+            try {
+                const response = await fetch(`/api/traces?${params}`);
+
+                if (!response.ok) {
+                    throw new Error(`Request failed: HTTP ${response.status}`);
+                }
+
+                traces = await response.json();
+                selectedTraceID = null;
+
+                renderTraceList();
+
+                traceDetails.textContent = "Select a trace to inspect its spans.";
+                traceDetails.className = "empty";
+
+                status.textContent = `${traces.length} trace(s) found.`;
+            } catch (error) {
+                status.textContent = error.message;
+                status.className = "status error";
+            }
+        }
+
+        // Render the trace summaries returned by the API.
+        function renderTraceList() {
+            traceList.replaceChildren();
+
+            if (traces.length === 0) {
+                traceList.textContent = "No traces found in this time range.";
+                traceList.className = "empty";
+                return;
+            }
+
+            traceList.className = "";
+
+            for (const trace of traces) {
+                const item = document.createElement("div");
+                item.className = "trace-item";
+
+                const id = document.createElement("div");
+                id.className = "trace-id";
+                id.textContent = `Trace ${trace.TraceID}`;
+
+                const meta = document.createElement("div");
+                meta.className = "trace-meta";
+                meta.textContent =
+                    `${trace.SpanCount} spans · ${formatTimestamp(trace.StartTime)}`;
+
+                item.append(id, meta);
+
+                if (String(trace.TraceID) === String(selectedTraceID)) {
+                    item.classList.add("active");
+                }
+
+                item.addEventListener("click", () => {
+                    selectTrace(trace.TraceID);
+                });
+
+                traceList.appendChild(item);
+            }
+        }
+
+        // Fetch the complete trace selected by the user.
+        async function selectTrace(traceID) {
+            selectedTraceID = traceID;
+            renderTraceList();
+
+            traceDetails.textContent = "Loading trace...";
+            traceDetails.className = "empty";
+
+            try {
+                const response = await fetch(
+                    `/api/traces/${encodeURIComponent(traceID)}`
+                );
+
+                if (!response.ok) {
+                    throw new Error(`Request failed: HTTP ${response.status}`);
+                }
+
+                const trace = await response.json();
+                renderTraceDetails(trace);
+            } catch (error) {
+                traceDetails.textContent = error.message;
+                traceDetails.className = "empty error";
+            }
+        }
+
+        // Render the spans belonging to a selected trace.
+        function renderTraceDetails(trace) {
+            traceDetails.replaceChildren();
+
+            const heading = document.createElement("h3");
+            heading.textContent = `Trace ${trace.TraceID}`;
+
+            const count = document.createElement("p");
+            count.className = "muted";
+            count.textContent = `${trace.Spans.length} spans`;
+
+            const wrapper = document.createElement("div");
+            wrapper.className = "table-wrapper";
+
+            const table = document.createElement("table");
+
+            const thead = document.createElement("thead");
+            const headerRow = document.createElement("tr");
+
+            for (const headingText of [
+                "Span",
+                "Span ID",
+                "Parent ID",
+                "Duration",
+                "Start",
+                "Annotations"
+            ]) {
+                const th = document.createElement("th");
+                th.textContent = headingText;
+                headerRow.appendChild(th);
+            }
+
+            thead.appendChild(headerRow);
+
+            const tbody = document.createElement("tbody");
+
+            const spans = buildSpanOrder(trace.Spans);
+
+            for (const span of spans) {
+                const row = document.createElement("tr");
+
+                const nameCell = document.createElement("td");
+                nameCell.className = "span-name";
+                nameCell.textContent =
+                    `${"  ".repeat(span.depth)}${span.Name}`;
+
+                const idCell = document.createElement("td");
+                idCell.textContent = span.SpanID;
+
+                const parentCell = document.createElement("td");
+                parentCell.textContent = span.ParentID ?? "—";
+
+                const durationCell = document.createElement("td");
+                durationCell.textContent = formatDuration(
+                    span.EndTime,
+                    span.StartTime
+                );
+
+                const startCell = document.createElement("td");
+                startCell.textContent = formatTimestamp(span.StartTime);
+
+                const annotationsCell = document.createElement("td");
+                annotationsCell.className = "annotations";
+
+                for (const annotation of span.Annotations ?? []) {
+                    const entry = document.createElement("div");
+                    entry.className = "annotation";
+                    entry.textContent =
+                        `${formatTimestamp(annotation.Timestamp)} ${annotation.Message}`;
+
+                    annotationsCell.appendChild(entry);
+                }
+
+                row.append(
+                    nameCell,
+                    idCell,
+                    parentCell,
+                    durationCell,
+                    startCell,
+                    annotationsCell
+                );
+
+                tbody.appendChild(row);
+            }
+
+            table.append(thead, tbody);
+            wrapper.appendChild(table);
+
+            traceDetails.append(heading, count, wrapper);
+        }
+
+        // Arrange spans into a parent-child display order.
+        function buildSpanOrder(spans) {
+            const children = new Map();
+            const roots = [];
+
+            for (const span of spans) {
+                const parentID = span.ParentID;
+
+                if (parentID == null) {
+                    roots.push(span);
+                    continue;
+                }
+
+                const key = String(parentID);
+
+                if (!children.has(key)) {
+                    children.set(key, []);
+                }
+
+                children.get(key).push(span);
+            }
+
+            const result = [];
+            const visited = new Set();
+
+            function visit(span, depth) {
+                const key = String(span.SpanID);
+
+                if (visited.has(key)) {
+                    return;
+                }
+
+                visited.add(key);
+                result.push({ ...span, depth });
+
+                for (const child of children.get(key) ?? []) {
+                    visit(child, depth + 1);
+                }
+            }
+
+            for (const root of roots) {
+                visit(root, 0);
+            }
+
+            // Include disconnected spans rather than silently hiding them.
+            for (const span of spans) {
+                if (!visited.has(String(span.SpanID))) {
+                    visit(span, 0);
+                }
+            }
+
+            return result;
+        }
+
+        // Format span duration in milliseconds.
+        function formatDuration(start, end) {
+            if (!start || !end) {
+                return "—";
+            }
+
+            const duration = new Date(end) - new Date(start);
+
+            if (!Number.isFinite(duration) || duration < 0) {
+                return "—";
+            }
+
+            return `${duration.toFixed(2)} ms`;
+        }
+
+        // Format timestamps for display.
+        function formatTimestamp(value) {
+            if (!value) {
+                return "—";
+            }
+
+            const date = new Date(value);
+
+            return Number.isNaN(date.getTime())
+                ? "—"
+                : date.toLocaleString();
+        }
+
+        // Connect controls to their corresponding actions.
+        document.getElementById("searchButton")
+            .addEventListener("click", findTraces);
+
+        document.getElementById("refreshButton")
+            .addEventListener("click", findTraces);
+
+        initializeTimeRange();
+        findTraces();
+    </script>
+</body>
+</html>

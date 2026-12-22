@@ -4,6 +4,7 @@
 package ui
 
 import (
+	_ "embed" //enables embedding the html template
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/dexisback/dappper/internal/dapper/dapi"
 )
+
+var tracesHTML []byte //we're embedding the dashboard into the compiler binary
 
 // handler connects http requests to the dapi services:
 type Handler struct {
@@ -36,6 +39,7 @@ func NewHandler(query *dapi.QueryService, index *dapi.IndexService) (*Handler, e
 
 // attach the api endpoints to a ServeMux:
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /", h.handleUI)
 	mux.HandleFunc("GET /api/traces", h.handleFindTraces)
 	mux.HandleFunc("GET /api/traces/{traceID}", h.handleGetTrace)
 }
@@ -98,4 +102,16 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 		// The response may already have been partially written.
 		return
 	}
+}
+
+func (h *Handler) handleUI(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+
+	_, _ = w.Write(tracesHTML)
 }
