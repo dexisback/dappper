@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/dexisback/dappper/internal/dapper/recording"
+	_ "github.com/mattn/go-sqlite3"
 )
 
 type Depot interface {
