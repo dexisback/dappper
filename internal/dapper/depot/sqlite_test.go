@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strconv"
 	"testing"
 	"time"
 
@@ -313,5 +314,127 @@ func TestSQLiteDepotFindSpansReturnsCompleteTracesAndNormalizesTime(t *testing.T
 	}
 	if len(foundEarly) != 2 {
 		t.Fatalf("expected both spans of trace 100, got %d", len(foundEarly))
+	}
+}
+
+func TestSQLiteDepotFindSpansIncludesPartialOnlyTracesAndFallsBackOrdering(t *testing.T) {
+	_, d := newTestDepot(t)
+
+	base := time.Date(2026, 12, 22, 5, 0, 0, 0, time.UTC)
+
+	records := []recording.SpanRecord{
+		// Trace 100: only StartTime populated
+		{
+			TraceID:   100,
+			SpanID:    10,
+			Name:      "client-only",
+			StartTime: base.Add(10 * time.Millisecond),
+		},
+		// Trace 200: only EndTime populated (newer)
+		{
+			TraceID: 200,
+			SpanID:  2,
+			Name:    "server-only",
+			EndTime: base.Add(20 * time.Millisecond),
+		},
+		// Trace 300: empty timestamps (must not match)
+		{
+			TraceID: 300,
+			SpanID:  1,
+			Name:    "no-timestamps",
+		},
+	}
+
+	if err := d.Store(context.Background(), records); err != nil {
+		t.Fatalf("store partial records: %v", err)
+	}
+
+	// Limit=1 should pick newer trace 200 (ordered by fallback EndTime > trace 100 StartTime).
+	foundTop, err := d.FindSpans(context.Background(), base, base.Add(time.Second), 1)
+	if err != nil {
+		t.Fatalf("find partial spans (limit 1): %v", err)
+	}
+	if len(foundTop) != 1 || foundTop[0].TraceID != 200 {
+		t.Fatalf("expected trace 200 for limit=1, got %+v", foundTop)
+	}
+
+	foundAll, err := d.FindSpans(context.Background(), base, base.Add(time.Second), 10)
+	if err != nil {
+		t.Fatalf("find partial spans: %v", err)
+	}
+	if len(foundAll) != 2 {
+		t.Fatalf("expected 2 matching partial traces (100 and 200), got %d", len(foundAll))
+	}
+}
+
+func TestSQLiteDepotMigratesLegacySchemaAndOrdersSpanIDsNumerically(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	})
+
+	// Simulate an older database without start_time/end_time columns.
+	if _, err := db.Exec(`
+		CREATE TABLE spans (
+			trace_id TEXT NOT NULL,
+			span_id TEXT NOT NULL,
+			payload BLOB NOT NULL,
+			PRIMARY KEY (trace_id, span_id)
+		);
+	`); err != nil {
+		t.Fatalf("create legacy table: %v", err)
+	}
+
+	base := time.Date(2026, 12, 22, 6, 0, 0, 0, time.UTC)
+	legacyRecords := []recording.SpanRecord{
+		{TraceID: 500, SpanID: 10, Name: "span-10", StartTime: base, EndTime: base.Add(time.Millisecond)},
+		{TraceID: 500, SpanID: 2, Name: "span-2", StartTime: base, EndTime: base.Add(time.Millisecond)},
+	}
+	for _, rec := range legacyRecords {
+		encoded, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatalf("marshal legacy record: %v", err)
+		}
+		if _, err := db.Exec(
+			`INSERT INTO spans (trace_id, span_id, payload) VALUES (?, ?, ?)`,
+			"500",
+			strconv.FormatUint(rec.SpanID, 10),
+			encoded,
+		); err != nil {
+			t.Fatalf("insert legacy record: %v", err)
+		}
+	}
+
+	d, err := NewSQLiteDepot(db)
+	if err != nil {
+		t.Fatalf("migrate depot: %v", err)
+	}
+
+	// Re-opening should be idempotent.
+	d, err = NewSQLiteDepot(db)
+	if err != nil {
+		t.Fatalf("reopen migrated depot: %v", err)
+	}
+
+	found, err := d.FindSpans(context.Background(), base.Add(-time.Millisecond), base.Add(time.Second), 10)
+	if err != nil {
+		t.Fatalf("find migrated spans: %v", err)
+	}
+	if len(found) != 2 {
+		t.Fatalf("expected 2 migrated spans, got %d", len(found))
+	}
+
+	traceSpans, err := d.GetTrace(context.Background(), 500)
+	if err != nil {
+		t.Fatalf("get migrated trace: %v", err)
+	}
+	if len(traceSpans) != 2 || traceSpans[0].SpanID != 2 || traceSpans[1].SpanID != 10 {
+		t.Fatalf("expected numeric span ID order [2, 10], got %+v", traceSpans)
 	}
 }
