@@ -16,12 +16,22 @@ import (
 	"github.com/dexisback/dappper/internal/dapper/trace"
 )
 
-type Tracer struct{}
-
-func NewTracer() *Tracer {
-	return &Tracer{}
+type Tracer struct {
+	sampler *Sampler
 }
 
+func NewTracer(sampler *Sampler) (*Tracer, error) {
+	if sampler == nil {
+		return nil, errors.New("sampler cannot be nil")
+	}
+
+	return &Tracer{
+		sampler: sampler,
+	}, nil
+
+}
+
+// startRootSpan creates a new trace and its root span
 func (t *Tracer) StartRootSpan(name string) (*trace.Span, trace.Context, error) {
 	traceID, err := generateID()
 	if err != nil {
@@ -33,6 +43,9 @@ func (t *Tracer) StartRootSpan(name string) (*trace.Span, trace.Context, error) 
 		return nil, trace.Context{}, err
 	}
 
+	//we now DONT harcode sampler: true
+	sampled := t.sampler.ShouldSample()
+
 	span := &trace.Span{
 		TraceID:   traceID,
 		SpanID:    spanID,
@@ -43,7 +56,7 @@ func (t *Tracer) StartRootSpan(name string) (*trace.Span, trace.Context, error) 
 	ctx := trace.Context{
 		TraceID: traceID,
 		SpanID:  spanID,
-		Sampled: true,
+		Sampled: sampled,
 	}
 
 	return span, ctx, nil
@@ -93,9 +106,13 @@ func (t *Tracer) EndSpan(span *trace.Span) error {
 func generateID() (uint64, error) {
 	var buf [8]byte
 
-	if _, err := rand.Read(buf[:]); err != nil {
-		return 0, err
-	}
+	for {
+		if _, err := rand.Read(buf[:]); err != nil {
+			return 0, err
+		}
 
-	return binary.BigEndian.Uint64(buf[:]), nil
+		if id := binary.BigEndian.Uint64(buf[:]); id != 0 {
+			return id, nil
+		}
+	}
 }
