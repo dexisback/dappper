@@ -89,3 +89,7 @@ One limitation for the loadgen we built (loadgen/main:)  this is a fixed-request
 update: we fixed the file discovery live in daemon (by regularly polling and asking), but one issue still persists: one limitation for this pass: if a file is renamed during rotation, its unread tail can still be missed. We'll address draining renamed files separately rather than pretending path-based tracking solves that.
 
 ---
+
+NOTE: NewHandler accepts an optional span callback so the outgoing HTTP client spans can be recorded too. When wiring cmd/search/main.go, pass the same recording callback used by the server middleware.
+
+---
