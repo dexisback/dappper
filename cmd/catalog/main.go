@@ -6,30 +6,52 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath" // NEW: Create parent directories for the local trace log.
 	"syscall"
 	"time"
 
 	catalogApp "github.com/dexisback/dappper/internal/app/catalog"
-	dapperRuntime "github.com/dexisback/dappper/internal/dapper/runtime"
+	// NEW: Wire the asynchronous trace recording writer.
+	"github.com/dexisback/dappper/internal/dapper/recording"
+	"github.com/dexisback/dappper/internal/dapper/trace"
 )
 
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
 	addr := getEnv("HTTP_ADDR", ":8084")
+	// REMOVED: unused sampler/tracer (catalog only performs server middleware tracing).
+	// NEW: Configure the local JSONL span log path for dapperd pickup.
+	traceLogPath := getEnv("TRACE_LOG_PATH", "data/traces/catalog.jsonl")
 
-	sampler, err := dapperRuntime.NewSampler(1.0) //initialise the dapper runtime
+	// NEW: Create and open the asynchronous span recording writer.
+	if err := os.MkdirAll(filepath.Dir(traceLogPath), 0755); err != nil {
+		return err
+	}
+	logFile, err := os.OpenFile(traceLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
-		log.Fatal(err)
+		return err
+	}
+	defer logFile.Close()
+
+	writer, err := recording.NewWriter(logFile, 256)
+	if err != nil {
+		return err
+	}
+	defer writer.Close()
+
+	onSpan := func(span *trace.Span) {
+		if err := writer.WriteSpan(span); err != nil {
+			log.Printf("catalog record span: %v", err)
+		}
 	}
 
-	tracer, err := dapperRuntime.NewTracer(sampler)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	handler, err := catalogApp.NewHandler(tracer)
-	if err != nil {
-		log.Fatal(err)
-	}
+	// CHANGED: Construct the catalog server with NewServer(onSpan).Handler() to match internal/app/catalog.
+	handler := catalogApp.NewServer(onSpan).Handler()
 
 	server := &http.Server{
 		Addr:              addr,
@@ -54,7 +76,7 @@ func main() {
 	select {
 	case err := <-serverErrors:
 		if err != nil && err != http.ErrServerClosed {
-			log.Fatal(err)
+			return err
 		}
 	case <-ctx.Done():
 		log.Println("shutting down catalog service")
@@ -76,6 +98,8 @@ func main() {
 			log.Printf("catalog server error: %v", err)
 		}
 	}
+
+	return nil
 }
 
 func getEnv(key, fallback string) string {

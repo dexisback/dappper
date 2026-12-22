@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url" // NEW: Escape test queries with spaces before building httptest URLs.
 	"reflect"
 	"testing"
 
@@ -55,7 +56,8 @@ func TestCatalogSearch(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(
 				http.MethodGet,
-				"/products/search?q="+tt.query,
+				// CHANGED: Escape query string so spaces do not break HTTP request-line parsing.
+				"/products/search?q="+url.QueryEscape(tt.query),
 				nil,
 			)
 

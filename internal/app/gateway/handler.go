@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings" // NEW: Normalize whitespace-only queries.
 	"time"
 
 	"github.com/dexisback/dappper/internal/dapper/instrumentation"
@@ -17,6 +18,8 @@ import (
 type Server struct {
 	client    *http.Client
 	searchURL string
+	tracer    *dapperruntime.Tracer // NEW: Starts root spans for untraced incoming requests.
+	onSpan    func(*trace.Span)     // NEW: Submits completed root spans to the recorder.
 }
 
 func NewHandler(tracer *dapperruntime.Tracer, spanCallbacks ...func(*trace.Span)) http.Handler {
@@ -25,17 +28,21 @@ func NewHandler(tracer *dapperruntime.Tracer, spanCallbacks ...func(*trace.Span)
 		onSpan = spanCallbacks[0]
 	}
 
+	// CHANGED: Guard nil tracer so untraced test usage cannot panic in TracingTransport.
+	transport := http.DefaultTransport
+	if tracer != nil {
+		transport = instrumentation.NewTracingTransport(http.DefaultTransport, tracer, onSpan)
+	}
+
 	// create a client span for the search rpc
 	server := &Server{
 		client: &http.Client{
-			Timeout: 5 * time.Second,
-			Transport: &instrumentation.TracingTransport{
-				Base:   http.DefaultTransport,
-				Tracer: tracer,
-				OnSpan: onSpan,
-			},
+			Timeout:   5 * time.Second,
+			Transport: transport,
 		},
 		searchURL: envOrDefault("SEARCH_URL", "http://localhost:8082"),
+		tracer:    tracer, // NEW: Wire tracer onto Server for root span creation.
+		onSpan:    onSpan, // NEW: Wire span callback onto Server for root span recording.
 	}
 
 	mux := http.NewServeMux()
@@ -48,11 +55,29 @@ func NewHandler(tracer *dapperruntime.Tracer, spanCallbacks ...func(*trace.Span)
 }
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query().Get("q")
+	// CHANGED: Trim whitespace so blank queries fail fast with 400.
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
 
 	if query == "" {
 		http.Error(w, "missing search query", http.StatusBadRequest)
 		return
+	}
+
+	// NEW: Start a root span when an edge request arrives without incoming trace context.
+	if _, hasTrace := instrumentation.TraceContextFromContext(r.Context()); !hasTrace && s.tracer != nil {
+		rootSpan, rootCtx, err := s.tracer.StartRootSpan(r.Method + " " + r.URL.Path)
+		if err != nil {
+			http.Error(w, "could not start trace", http.StatusInternalServerError)
+			return
+		}
+
+		r = r.WithContext(instrumentation.WithTraceContext(r.Context(), rootCtx))
+
+		defer func() {
+			if endErr := s.tracer.EndSpan(rootSpan); endErr == nil && rootCtx.Sampled && s.onSpan != nil {
+				s.onSpan(rootSpan)
+			}
+		}()
 	}
 
 	// forward the request while preserving its incoming trace context

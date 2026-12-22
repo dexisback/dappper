@@ -14,6 +14,9 @@ import (
 	"github.com/dexisback/dappper/internal/dapper/dapi"
 )
 
+// NEW: Restore go:embed directive so the trace viewer template is compiled into tracesHTML.
+//
+//go:embed templates/traces.html
 var tracesHTML []byte //we're embedding the dashboard into the compiler binary
 
 // handler connects http requests to the dapi services:

@@ -58,7 +58,8 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	normalizedQuery := strings.ToLower(query)
 
 	for _, product := range products {
-		distance := levenshtein(
+		// CHANGED: Score against both full product name and individual tokens so single-word queries match multi-word products.
+		distance := productDistance(
 			normalizedQuery,
 			strings.ToLower(product.Name),
 		)
@@ -124,4 +125,15 @@ func levenshtein(a, b string) int {
 	return previous[len(b)]
 }
 
-//note: this compares the entire query against the product name. It isn't token-based search, so multi-word queries may be less forgiving.
+// NEW: Return the closest Levenshtein distance across the full name and its tokens.
+func productDistance(query, name string) int {
+	best := levenshtein(query, name)
+	for _, token := range strings.Fields(name) {
+		if d := levenshtein(query, token); d < best {
+			best = d
+		}
+	}
+	return best
+}
+
+// CHANGED: Compares the query against both the full product name and whitespace-delimited tokens.

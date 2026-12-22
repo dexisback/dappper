@@ -35,7 +35,8 @@ func run() error {
 
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
-		addr = ":8080"
+		// CHANGED: Use :8086 by default to avoid conflicting with cmd/gateway on :8080.
+		addr = ":8086"
 	}
 
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil { //ensure the db actually exists
