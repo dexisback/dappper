@@ -35,7 +35,15 @@ func TestTraceContextPropagation(t *testing.T) {
 }
 
 func TestClientServerTracing(t *testing.T) {
-	tracer := dapperruntime.NewTracer()
+	sampler, err := dapperruntime.NewSampler(1)
+	if err != nil {
+		t.Fatalf("create sampler: %v", err)
+	}
+
+	tracer, err := dapperruntime.NewTracer(sampler)
+	if err != nil {
+		t.Fatalf("create tracer: %v", err)
+	}
 
 	var clientSpan *trace.Span
 	var serverSpan *trace.Span

@@ -14,9 +14,31 @@ import (
 	"github.com/dexisback/dappper/internal/dapper/trace"
 )
 
+func newTestTracer(t *testing.T, probability float64) *Tracer {
+	t.Helper()
+
+	sampler, err := NewSampler(probability)
+	if err != nil {
+		t.Fatalf("create sampler: %v", err)
+	}
+
+	tracer, err := NewTracer(sampler)
+	if err != nil {
+		t.Fatalf("create tracer: %v", err)
+	}
+
+	return tracer
+}
+
+func TestNewTracerRejectsNilSampler(t *testing.T) {
+	if _, err := NewTracer(nil); err == nil {
+		t.Fatal("expected error for nil sampler")
+	}
+}
+
 // NEW: Verify that root spans receive valid IDs and start timestamps.
 func TestStartRootSpan(t *testing.T) {
-	tracer := NewTracer()
+	tracer := newTestTracer(t, 1)
 
 	span, ctx, err := tracer.StartRootSpan("GET /search")
 	if err != nil {
@@ -61,15 +83,33 @@ func TestStartRootSpan(t *testing.T) {
 			ctx.SpanID, span.SpanID)
 	}
 
-	// NEW: Current implementation samples every root trace.
+	// Sampler probability 1 samples every root trace.
 	if !ctx.Sampled {
 		t.Fatal("expected root context to be sampled")
 	}
 }
 
+// Verify that root spans respect a sampler that rejects traces.
+func TestStartRootSpanRespectsUnsampledSampler(t *testing.T) {
+	tracer := newTestTracer(t, 0)
+
+	span, ctx, err := tracer.StartRootSpan("GET /search")
+	if err != nil {
+		t.Fatalf("start root span: %v", err)
+	}
+
+	if span == nil {
+		t.Fatal("expected a span, got nil")
+	}
+
+	if ctx.Sampled {
+		t.Fatal("expected root context not to be sampled")
+	}
+}
+
 // NEW: Verify that child spans inherit their parent's trace context.
 func TestStartSpan(t *testing.T) {
-	tracer := NewTracer()
+	tracer := newTestTracer(t, 1)
 
 	parent := trace.Context{
 		TraceID: 100,
@@ -133,7 +173,7 @@ func TestStartSpan(t *testing.T) {
 
 // NEW: Verify that an unsampled parent produces an unsampled child.
 func TestStartSpanInheritsUnsampledDecision(t *testing.T) {
-	tracer := NewTracer()
+	tracer := newTestTracer(t, 1)
 
 	parent := trace.Context{
 		TraceID: 100,
@@ -153,7 +193,7 @@ func TestStartSpanInheritsUnsampledDecision(t *testing.T) {
 
 // NEW: Verify that independently created root spans get different IDs.
 func TestStartRootSpanGeneratesDistinctIDs(t *testing.T) {
-	tracer := NewTracer()
+	tracer := newTestTracer(t, 1)
 
 	first, _, err := tracer.StartRootSpan("request.one")
 	if err != nil {
@@ -176,7 +216,7 @@ func TestStartRootSpanGeneratesDistinctIDs(t *testing.T) {
 
 // NEW: Verify that EndSpan records an end timestamp after the start.
 func TestEndSpan(t *testing.T) {
-	tracer := NewTracer()
+	tracer := newTestTracer(t, 1)
 
 	span, _, err := tracer.StartRootSpan("GET /search")
 	if err != nil {
@@ -202,7 +242,7 @@ func TestEndSpan(t *testing.T) {
 
 // NEW: Verify that EndSpan rejects nil spans.
 func TestEndSpanRejectsNil(t *testing.T) {
-	tracer := NewTracer()
+	tracer := newTestTracer(t, 1)
 
 	if err := tracer.EndSpan(nil); err == nil {
 		t.Fatal("expected error when ending nil span")
@@ -211,7 +251,7 @@ func TestEndSpanRejectsNil(t *testing.T) {
 
 // NEW: Verify that a span cannot be ended twice.
 func TestEndSpanRejectsAlreadyEndedSpan(t *testing.T) {
-	tracer := NewTracer()
+	tracer := newTestTracer(t, 1)
 
 	span, _, err := tracer.StartRootSpan("GET /search")
 	if err != nil {
@@ -235,7 +275,7 @@ func TestEndSpanRejectsAlreadyEndedSpan(t *testing.T) {
 
 // NEW: Verify that span creation produces timestamps close to the current time.
 func TestStartSpanTimestamp(t *testing.T) {
-	tracer := NewTracer()
+	tracer := newTestTracer(t, 1)
 
 	before := time.Now()
 
