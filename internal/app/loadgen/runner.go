@@ -1,9 +1,8 @@
-// NEW: Reusable concurrent HTTP workload runner shared by cmd/loadgen and the Dapper query dashboard.
 package loadgen
 
 import (
 	"context"
-	"encoding/json" // NEW: Count returned search items from JSON array responses.
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"

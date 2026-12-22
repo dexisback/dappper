@@ -36,7 +36,6 @@ func TestNewTracerRejectsNilSampler(t *testing.T) {
 	}
 }
 
-// NEW: Verify that root spans receive valid IDs and start timestamps.
 func TestStartRootSpan(t *testing.T) {
 	tracer := newTestTracer(t, 1)
 
@@ -107,7 +106,6 @@ func TestStartRootSpanRespectsUnsampledSampler(t *testing.T) {
 	}
 }
 
-// NEW: Verify that child spans inherit their parent's trace context.
 func TestStartSpan(t *testing.T) {
 	tracer := newTestTracer(t, 1)
 
@@ -171,7 +169,6 @@ func TestStartSpan(t *testing.T) {
 	}
 }
 
-// NEW: Verify that an unsampled parent produces an unsampled child.
 func TestStartSpanInheritsUnsampledDecision(t *testing.T) {
 	tracer := newTestTracer(t, 1)
 
@@ -191,7 +188,6 @@ func TestStartSpanInheritsUnsampledDecision(t *testing.T) {
 	}
 }
 
-// NEW: Verify that independently created root spans get different IDs.
 func TestStartRootSpanGeneratesDistinctIDs(t *testing.T) {
 	tracer := newTestTracer(t, 1)
 
@@ -214,7 +210,6 @@ func TestStartRootSpanGeneratesDistinctIDs(t *testing.T) {
 	}
 }
 
-// NEW: Verify that EndSpan records an end timestamp after the start.
 func TestEndSpan(t *testing.T) {
 	tracer := newTestTracer(t, 1)
 
@@ -225,7 +220,6 @@ func TestEndSpan(t *testing.T) {
 
 	startTime := span.StartTime
 
-	// NEW: End the span.
 	if err := tracer.EndSpan(span); err != nil {
 		t.Fatalf("end span: %v", err)
 	}
@@ -240,7 +234,6 @@ func TestEndSpan(t *testing.T) {
 	}
 }
 
-// NEW: Verify that EndSpan rejects nil spans.
 func TestEndSpanRejectsNil(t *testing.T) {
 	tracer := newTestTracer(t, 1)
 
@@ -249,7 +242,6 @@ func TestEndSpanRejectsNil(t *testing.T) {
 	}
 }
 
-// NEW: Verify that a span cannot be ended twice.
 func TestEndSpanRejectsAlreadyEndedSpan(t *testing.T) {
 	tracer := newTestTracer(t, 1)
 
@@ -273,7 +265,6 @@ func TestEndSpanRejectsAlreadyEndedSpan(t *testing.T) {
 	}
 }
 
-// NEW: Verify that span creation produces timestamps close to the current time.
 func TestStartSpanTimestamp(t *testing.T) {
 	tracer := newTestTracer(t, 1)
 

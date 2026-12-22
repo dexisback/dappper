@@ -1,4 +1,3 @@
-<!-- CHANGED: Interactive Dapper distributed tracing visualizer, workload generator, and system overview in a single self-contained HTML file. -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dapper Trace Viewer</title>
     <style>
-        /* CHANGED: Light editorial charcoal-and-offwhite binary.so-inspired minimal observability theme. */
         :root {
             --bg: #f6f5f1;
             --bg-elevated: #fbfaf7;
@@ -851,7 +849,6 @@
 </head>
 <body>
     <div class="app-shell">
-        <!-- NEW: Top bar with system status, sampling rates, trace count, and refresh indicator. -->
         <header class="topbar">
             <div class="brand">
                 <h1>Dapper</h1>
@@ -866,7 +863,6 @@
             </div>
         </header>
 
-        <!-- NEW: Section A — Real server-backed workload generator and live metrics. -->
         <section class="panel" id="workloadPanel">
             <div class="panel-header">
                 <div>
@@ -946,7 +942,6 @@
             </div>
         </section>
 
-        <!-- NEW: Sections B & C — Trace Explorer sidebar and Distributed Trace Visualization centerpiece. -->
         <div class="workspace">
             <aside class="panel" id="explorerPanel">
                 <div class="panel-header">
@@ -1022,7 +1017,6 @@
             </section>
         </div>
 
-        <!-- NEW: Section D — Live Dapper system configuration and honest capability overview. -->
         <section class="panel" id="capabilitiesPanel">
             <div class="panel-header">
                 <div>
@@ -1043,7 +1037,6 @@
         </section>
     </div>
 
-    <!-- NEW: Self-contained vanilla JavaScript for backend integration, 64-bit ID preservation, tree reconstruction, and waterfall rendering. -->
     <script>
         (function () {
             "use strict";

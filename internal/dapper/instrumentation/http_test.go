@@ -4,12 +4,12 @@
 package instrumentation
 
 import (
-	"context" // NEW: Build client requests with context.
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time" // NEW: Bound waiting for server span callback.
+	"time"
 
 	dapperruntime "github.com/dexisback/dappper/internal/dapper/runtime"
 	"github.com/dexisback/dappper/internal/dapper/trace"
@@ -48,7 +48,6 @@ func TestClientServerTracing(t *testing.T) {
 	}
 
 	var clientSpan *trace.Span
-	// CHANGED: Receive serverSpan over a buffered channel to avoid a data race with client.Do returning.
 	serverSpanCh := make(chan *trace.Span, 1)
 
 	// The server records its partial RPC span.
@@ -97,7 +96,6 @@ func TestClientServerTracing(t *testing.T) {
 		Sampled: true,
 	}
 
-	// CHANGED: Use http.NewRequestWithContext instead of httptest.NewRequest so RequestURI is not set for client.Do.
 	reqCtx := WithTraceContext(context.Background(), parent)
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, server.URL, nil)
 	if err != nil {

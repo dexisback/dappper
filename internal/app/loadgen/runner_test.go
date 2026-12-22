@@ -1,4 +1,3 @@
-// NEW: Unit tests for the reusable HTTP workload runner.
 package loadgen
 
 import (

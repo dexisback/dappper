@@ -13,7 +13,6 @@ import (
 	"time"
 
 	cacheApp "github.com/dexisback/dappper/internal/app/cache"
-	// NEW: Wire the asynchronous trace recording writer.
 	"github.com/dexisback/dappper/internal/dapper/recording"
 	"github.com/dexisback/dappper/internal/dapper/trace"
 )
@@ -26,11 +25,8 @@ func main() {
 
 func run() error {
 	addr := getEnv("HTTP_ADDR", ":8083")
-	// REMOVED: sampleRate/tracer setup (undefined getFloatEnv; cache only performs server middleware tracing).
-	// NEW: Configure the local JSONL span log path for dapperd pickup.
 	traceLogPath := getEnv("TRACE_LOG_PATH", "data/traces/cache.jsonl")
 
-	// NEW: Create and open the asynchronous span recording writer.
 	if err := os.MkdirAll(filepath.Dir(traceLogPath), 0755); err != nil {
 		return err
 	}
@@ -52,7 +48,6 @@ func run() error {
 		}
 	}
 
-	// CHANGED: Construct the cache server with NewServer(onSpan).Handler() to match internal/app/cache.
 	handler := cacheApp.NewServer(onSpan).Handler()
 
 	server := &http.Server{

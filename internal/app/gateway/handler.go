@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strings" // NEW: Normalize whitespace-only queries.
+	"strings"
 	"time"
 
 	"github.com/dexisback/dappper/internal/dapper/instrumentation"
@@ -18,8 +18,8 @@ import (
 type Server struct {
 	client    *http.Client
 	searchURL string
-	tracer    *dapperruntime.Tracer // NEW: Starts root spans for untraced incoming requests.
-	onSpan    func(*trace.Span)     // NEW: Submits completed root spans to the recorder.
+	tracer    *dapperruntime.Tracer
+	onSpan    func(*trace.Span)
 }
 
 func NewHandler(tracer *dapperruntime.Tracer, spanCallbacks ...func(*trace.Span)) http.Handler {
@@ -28,7 +28,6 @@ func NewHandler(tracer *dapperruntime.Tracer, spanCallbacks ...func(*trace.Span)
 		onSpan = spanCallbacks[0]
 	}
 
-	// CHANGED: Guard nil tracer so untraced test usage cannot panic in TracingTransport.
 	transport := http.DefaultTransport
 	if tracer != nil {
 		transport = instrumentation.NewTracingTransport(http.DefaultTransport, tracer, onSpan)
@@ -41,8 +40,8 @@ func NewHandler(tracer *dapperruntime.Tracer, spanCallbacks ...func(*trace.Span)
 			Transport: transport,
 		},
 		searchURL: envOrDefault("SEARCH_URL", "http://localhost:8082"),
-		tracer:    tracer, // NEW: Wire tracer onto Server for root span creation.
-		onSpan:    onSpan, // NEW: Wire span callback onto Server for root span recording.
+		tracer:    tracer,
+		onSpan:    onSpan,
 	}
 
 	mux := http.NewServeMux()
@@ -55,7 +54,6 @@ func NewHandler(tracer *dapperruntime.Tracer, spanCallbacks ...func(*trace.Span)
 }
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
-	// CHANGED: Trim whitespace so blank queries fail fast with 400.
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 
 	if query == "" {
@@ -63,7 +61,6 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// NEW: Start a root span when an edge request arrives without incoming trace context.
 	if _, hasTrace := instrumentation.TraceContextFromContext(r.Context()); !hasTrace && s.tracer != nil {
 		rootSpan, rootCtx, err := s.tracer.StartRootSpan(r.Method + " " + r.URL.Path)
 		if err != nil {

@@ -104,7 +104,6 @@ func TestDaemonCollectsRecordsInBatches(t *testing.T) {
 			len(collector.batches[0]))
 	}
 
-	// NEW: Second collection should consume the remaining record.
 	if err := d.collectOnce(context.Background()); err != nil {
 		t.Fatalf("second collection: %v", err)
 	}
@@ -137,13 +136,11 @@ func TestDaemonDoesNotAdvanceOffsetOnCollectionFailure(t *testing.T) {
 		t.Fatalf("create daemon: %v", err)
 	}
 
-	// NEW: Collection fails.
 	err = d.collectOnce(context.Background())
 	if !errors.Is(err, expectedErr) {
 		t.Fatalf("expected collection error %v, got %v", expectedErr, err)
 	}
 
-	// NEW: Offset must remain unchanged so records can be retried.
 	if d.offsets[path] != 0 {
 		t.Fatalf("expected offset 0 after failure, got %d", d.offsets[path])
 	}

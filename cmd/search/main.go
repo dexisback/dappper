@@ -6,12 +6,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath" // NEW: Create parent directories for the local trace log.
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
 
-	// NEW: Wire the search handler, Dapper runtime, and asynchronous trace writer.
 	searchApp "github.com/dexisback/dappper/internal/app/search"
 	"github.com/dexisback/dappper/internal/dapper/recording"
 	dapperRuntime "github.com/dexisback/dappper/internal/dapper/runtime"
@@ -27,10 +26,8 @@ func main() {
 func run() error {
 	addr := getEnv("HTTP_ADDR", ":8082")
 	sampleRate := getFloatEnv("TRACE_SAMPLE_RATE", 1.0)
-	// NEW: Configure the local JSONL span log path for dapperd pickup.
 	traceLogPath := getEnv("TRACE_LOG_PATH", "data/traces/search.jsonl")
 
-	// NEW: Create and open the asynchronous span recording writer.
 	if err := os.MkdirAll(filepath.Dir(traceLogPath), 0755); err != nil {
 		return err
 	}
@@ -52,7 +49,6 @@ func run() error {
 		}
 	}
 
-	// CHANGED: Use exported NewSampler instead of newSampler.
 	sampler, err := dapperRuntime.NewSampler(sampleRate)
 	if err != nil {
 		return err
@@ -62,7 +58,6 @@ func run() error {
 		return err
 	}
 
-	// CHANGED: Use exported NewHandler (returns http.Handler) with the recording callback.
 	handler := searchApp.NewHandler(tracer, onSpan)
 
 	server := &http.Server{
@@ -89,7 +84,6 @@ func run() error {
 	case <-ctx.Done():
 		log.Println("shutting down search service")
 
-		// CHANGED: Rename shutdown -> shutdownCtx to match server.Shutdown and wait for serverErrors outside the error branch.
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 

@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"bytes" // NEW: Send JSON bodies to workload endpoints in tests.
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,11 +9,11 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
-	"sync/atomic" // NEW: Count real HTTP requests reaching test Gateway.
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/dexisback/dappper/internal/app/loadgen" // NEW: Decode workload responses.
+	"github.com/dexisback/dappper/internal/app/loadgen"
 	"github.com/dexisback/dappper/internal/dapper/dapi"
 	"github.com/dexisback/dappper/internal/dapper/recording"
 	"github.com/dexisback/dappper/internal/dapper/trace"
@@ -399,7 +399,6 @@ func TestServeUIRejectsUnknownPath(t *testing.T) {
 	}
 }
 
-// NEW: Verify non-loopback gateway URLs are rejected so the dashboard cannot trigger arbitrary hosts.
 func TestWithGatewayURLRejectsNonLocalTargets(t *testing.T) {
 	query, _ := dapi.NewQueryService(&fakeReader{})
 	index, _ := dapi.NewIndexService(&fakeFinder{})
@@ -419,7 +418,6 @@ func TestWithGatewayURLRejectsNonLocalTargets(t *testing.T) {
 	h.Close()
 }
 
-// NEW: Verify GET /api/config exposes system metadata and honest capability flags.
 func TestGetConfig(t *testing.T) {
 	query, _ := dapi.NewQueryService(&fakeReader{})
 	index, _ := dapi.NewIndexService(&fakeFinder{})
@@ -472,7 +470,6 @@ func TestGetConfig(t *testing.T) {
 	}
 }
 
-// NEW: Verify POST /api/workload/search executes real requests against Gateway and surfaces errors.
 func TestWorkloadSearchEndpoint(t *testing.T) {
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("q") == "fail" {
@@ -529,7 +526,6 @@ func TestWorkloadSearchEndpoint(t *testing.T) {
 	}
 }
 
-// NEW: Verify starting, polling, rejecting overlapping starts, and stopping a workload job.
 func TestWorkloadStartStatusAndStop(t *testing.T) {
 	var hits atomic.Int32
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -600,7 +596,6 @@ func TestWorkloadStartStatusAndStop(t *testing.T) {
 	}
 }
 
-// NEW: Verify the embedded dashboard contains all interactive visualizer sections.
 func TestServeUIContainsInteractiveVisualizerSections(t *testing.T) {
 	handler := newTestHandler(t, &fakeReader{}, &fakeFinder{})
 

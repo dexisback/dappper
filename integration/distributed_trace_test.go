@@ -2,17 +2,17 @@
 package integration
 
 import (
-	"bytes" // NEW: Issue POST JSON requests to dashboard workload endpoints.
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url" // NEW: Query /api/traces with encoded timestamps.
+	"net/url"
 	"os"
 	"path/filepath"
-	"strconv" // NEW: Format 64-bit trace IDs for /api/traces/{traceID}.
-	"strings" // NEW: Identify cache hit vs cache miss spans by annotation fields.
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +22,7 @@ import (
 	"github.com/dexisback/dappper/internal/app/catalog"
 	"github.com/dexisback/dappper/internal/app/gateway"
 	"github.com/dexisback/dappper/internal/app/inventory"
-	"github.com/dexisback/dappper/internal/app/loadgen" // NEW: Verify workload status/results.
+	"github.com/dexisback/dappper/internal/app/loadgen"
 	"github.com/dexisback/dappper/internal/app/search"
 	"github.com/dexisback/dappper/internal/dapper/collector"
 	"github.com/dexisback/dappper/internal/dapper/daemon"
@@ -31,7 +31,7 @@ import (
 	"github.com/dexisback/dappper/internal/dapper/recording"
 	dapperruntime "github.com/dexisback/dappper/internal/dapper/runtime"
 	"github.com/dexisback/dappper/internal/dapper/trace"
-	"github.com/dexisback/dappper/internal/dapper/ui" // NEW: Test real dashboard API integration end-to-end.
+	"github.com/dexisback/dappper/internal/dapper/ui"
 )
 
 func openTestRecorder(t *testing.T, logPath string) (*recording.Writer, func(*trace.Span)) {
@@ -220,7 +220,6 @@ func TestDistributedTraceAcrossAllServices(t *testing.T) {
 	}
 }
 
-// NEW: Verify dashboard workload endpoints drive real traces across all 5 services into the query UI API.
 func TestDashboardTriggersDistributedTracesAndDistinguishesCacheHitVsMiss(t *testing.T) {
 	traceDir := t.TempDir()
 

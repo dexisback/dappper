@@ -8,10 +8,10 @@ import (
 	"net/url"
 	"os"
 	"strconv"
-	"strings" // NEW: Derive base gateway URL cleanly when TARGET_URL is overridden.
+	"strings"
 	"time"
 
-	"github.com/dexisback/dappper/internal/app/loadgen" // NEW: Reuse the shared workload runner.
+	"github.com/dexisback/dappper/internal/app/loadgen"
 )
 
 //generates concurrent HTTP requests for our app
@@ -31,7 +31,6 @@ func main() {
 		log.Fatal("CONCURRENCY and TOTAL_REQUESTS must be greater than zero")
 	}
 
-	// CHANGED: Reuse internal/app/loadgen instead of duplicating the worker pool and atomic stats.
 	baseURL := "http://localhost:8080"
 	if parsed, err := url.Parse(targetURL); err == nil && parsed.Scheme != "" && parsed.Host != "" {
 		basePath := strings.TrimSuffix(parsed.Path, "/search")

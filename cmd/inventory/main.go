@@ -6,12 +6,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath" // NEW: Create parent directories for the local trace log.
+	"path/filepath"
 	"syscall"
 	"time"
 
 	inventoryApp "github.com/dexisback/dappper/internal/app/inventory"
-	// NEW: Wire the asynchronous trace recording writer.
 	"github.com/dexisback/dappper/internal/dapper/recording"
 	"github.com/dexisback/dappper/internal/dapper/trace"
 )
@@ -24,11 +23,8 @@ func main() {
 
 func run() error {
 	addr := getEnv("HTTP_ADDR", ":8085")
-	// REMOVED: unused sampler/tracer (inventory only performs server middleware tracing).
-	// NEW: Configure the local JSONL span log path for dapperd pickup.
 	traceLogPath := getEnv("TRACE_LOG_PATH", "data/traces/inventory.jsonl")
 
-	// NEW: Create and open the asynchronous span recording writer.
 	if err := os.MkdirAll(filepath.Dir(traceLogPath), 0755); err != nil {
 		return err
 	}
@@ -50,7 +46,6 @@ func run() error {
 		}
 	}
 
-	// CHANGED: Construct the inventory server with NewServer(onSpan).Handler() to match internal/app/inventory.
 	handler := inventoryApp.NewServer(onSpan).Handler()
 
 	server := &http.Server{

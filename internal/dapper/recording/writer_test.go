@@ -13,7 +13,6 @@ import (
 	"github.com/dexisback/dappper/internal/dapper/trace"
 )
 
-// NEW: Test helper that creates a sample span.
 func testSpan(id uint64) *trace.Span {
 	return &trace.Span{
 		TraceID:   100,
@@ -30,7 +29,6 @@ func testSpan(id uint64) *trace.Span {
 	}
 }
 
-// NEW: Test invalid writer configurations.
 func TestNewWriterValidation(t *testing.T) {
 	if _, err := NewWriter(nil, 10); err == nil {
 		t.Fatal("expected error for nil output")
@@ -45,7 +43,6 @@ func TestNewWriterValidation(t *testing.T) {
 	}
 }
 
-// NEW: Test nil span rejection.
 func TestWriteSpanRejectsNil(t *testing.T) {
 	writer, err := NewWriter(io.Discard, 10)
 	if err != nil {
@@ -61,7 +58,6 @@ func TestWriteSpanRejectsNil(t *testing.T) {
 	}
 }
 
-// NEW: Test JSONL serialization and record contents.
 func TestWriterSerializesSpan(t *testing.T) {
 	var output bytes.Buffer
 
@@ -106,7 +102,6 @@ func TestWriterSerializesSpan(t *testing.T) {
 	}
 }
 
-// NEW: Test that Close drains all queued spans.
 func TestWriterDrainsQueueOnClose(t *testing.T) {
 	var output bytes.Buffer
 
@@ -134,7 +129,6 @@ func TestWriterDrainsQueueOnClose(t *testing.T) {
 	}
 }
 
-// NEW: Test that writes after Close are rejected.
 func TestWriterRejectsWritesAfterClose(t *testing.T) {
 	writer, err := NewWriter(io.Discard, 10)
 	if err != nil {
@@ -150,7 +144,6 @@ func TestWriterRejectsWritesAfterClose(t *testing.T) {
 	}
 }
 
-// NEW: Test concurrent writes.
 func TestWriterConcurrentWrites(t *testing.T) {
 	var output bytes.Buffer
 
@@ -195,14 +188,12 @@ func TestWriterConcurrentWrites(t *testing.T) {
 	}
 }
 
-// NEW: Writer that always fails.
 type failingWriter struct{}
 
 func (f *failingWriter) Write([]byte) (int, error) {
 	return 0, errors.New("simulated write failure")
 }
 
-// NEW: Test propagation of underlying write errors.
 func TestWriterReturnsWriteError(t *testing.T) {
 	writer, err := NewWriter(&failingWriter{}, 10)
 	if err != nil {

@@ -16,23 +16,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dexisback/dappper/internal/app/loadgen" // NEW: Reuse shared workload generator for dashboard traffic controls.
+	"github.com/dexisback/dappper/internal/app/loadgen"
 	"github.com/dexisback/dappper/internal/dapper/dapi"
 )
 
-// NEW: Restore go:embed directive so the trace viewer template is compiled into tracesHTML.
-//
 //go:embed templates/traces.html
 var tracesHTML []byte //we're embedding the dashboard into the compiler binary
 
-// NEW: Capability describes an implemented or unimplemented Dapper paper mechanism.
 type Capability struct {
 	Name        string `json:"name"`
 	Implemented bool   `json:"implemented"`
 	Details     string `json:"details"`
 }
 
-// NEW: SystemConfig exposes live local configuration and capability metadata to the UI.
 type SystemConfig struct {
 	QueryAddr            string       `json:"query_addr"`
 	GatewayURL           string       `json:"gateway_url"`
@@ -48,10 +44,8 @@ type SystemConfig struct {
 	Capabilities         []Capability `json:"capabilities,omitempty"`
 }
 
-// NEW: Option configures optional dashboard workload and system metadata settings.
 type Option func(*Handler) error
 
-// NEW: WithGatewayURL sets the local Gateway base URL used by dashboard workload controls.
 func WithGatewayURL(rawURL string) Option {
 	return func(h *Handler) error {
 		if err := validateLocalURL(rawURL); err != nil {
@@ -62,7 +56,6 @@ func WithGatewayURL(rawURL string) Option {
 	}
 }
 
-// NEW: WithWorkloadClient overrides the HTTP client used by the workload runner (primarily for tests).
 func WithWorkloadClient(client *http.Client) Option {
 	return func(h *Handler) error {
 		h.workloadClient = client
@@ -70,7 +63,6 @@ func WithWorkloadClient(client *http.Client) Option {
 	}
 }
 
-// NEW: WithSystemConfig supplies runtime configuration metadata surfaced via GET /api/config.
 func WithSystemConfig(cfg SystemConfig) Option {
 	return func(h *Handler) error {
 		h.sysConfig = cfg
@@ -83,14 +75,12 @@ type Handler struct {
 	query *dapi.QueryService
 	index *dapi.IndexService
 
-	// NEW: Controlled workload runner and system config for interactive dashboard endpoints.
 	gatewayURL     string
 	workloadClient *http.Client
 	runner         *loadgen.Runner
 	sysConfig      SystemConfig
 }
 
-// CHANGED: Accept optional functional options without breaking existing two-argument callers.
 func NewHandler(query *dapi.QueryService, index *dapi.IndexService, opts ...Option) (*Handler, error) {
 	if query == nil {
 		return nil, errors.New("query service cannot be nil")
@@ -144,7 +134,6 @@ func NewHandler(query *dapi.QueryService, index *dapi.IndexService, opts ...Opti
 	return h, nil
 }
 
-// NEW: Close stops any active background workload cleanly during shutdown.
 func (h *Handler) Close() {
 	if h.runner != nil {
 		h.runner.Stop()
@@ -157,7 +146,6 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/traces", h.handleFindTraces)
 	mux.HandleFunc("GET /api/traces/{traceID}", h.handleGetTrace)
 
-	// NEW: Dashboard configuration and workload generator endpoints.
 	mux.HandleFunc("GET /api/config", h.handleGetConfig)
 	mux.HandleFunc("POST /api/workload/search", h.handleWorkloadSearch)
 	mux.HandleFunc("POST /api/workload/start", h.handleWorkloadStart)
@@ -214,12 +202,10 @@ func (h *Handler) handleFindTraces(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-// NEW: handleGetConfig returns local addresses, sampling rates, and implemented capabilities.
 func (h *Handler) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.sysConfig)
 }
 
-// NEW: handleWorkloadSearch executes one search request against the configured Gateway.
 func (h *Handler) handleWorkloadSearch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Query string `json:"query"`
@@ -244,7 +230,6 @@ func (h *Handler) handleWorkloadSearch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-// NEW: handleWorkloadStart launches a non-blocking bounded or sustained workload job against Gateway.
 func (h *Handler) handleWorkloadStart(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Mode          string   `json:"mode"`
@@ -287,12 +272,10 @@ func (h *Handler) handleWorkloadStart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, snapshot)
 }
 
-// NEW: handleWorkloadStop cancels an active workload job and returns final statistics.
 func (h *Handler) handleWorkloadStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.runner.Stop())
 }
 
-// NEW: handleWorkloadStatus returns live statistics for the active or most recent workload job.
 func (h *Handler) handleWorkloadStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.runner.Status())
 }
@@ -308,12 +291,10 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	}
 }
 
-// NEW: writeJSONError formats error payloads consistently for frontend consumption.
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-// NEW: decodeJSONBody reads a single JSON object bounded to 1 MiB.
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	defer r.Body.Close()
@@ -331,7 +312,6 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
 	return nil
 }
 
-// NEW: validateLocalURL ensures the dashboard only sends controlled workload traffic to loopback addresses.
 func validateLocalURL(rawURL string) error {
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" {
@@ -359,7 +339,6 @@ func validateLocalURL(rawURL string) error {
 	return fmt.Errorf("gateway URL host %q must be a loopback address", host)
 }
 
-// NEW: defaultCapabilities reflects only features implemented or explicitly absent in this repository.
 func defaultCapabilities() []Capability {
 	return []Capability{
 		{Name: "Trace & span creation", Implemented: true, Details: "Gateway starts root spans (StartRootSpan); child RPC spans use StartSpan and EndSpan."},

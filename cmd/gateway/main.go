@@ -6,12 +6,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath" // NEW: Create parent directories for the local trace log.
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
 
-	// NEW: Wire the gateway handler, Dapper runtime, and asynchronous trace writer.
 	"github.com/dexisback/dappper/internal/app/gateway"
 	"github.com/dexisback/dappper/internal/dapper/recording"
 	dapperRuntime "github.com/dexisback/dappper/internal/dapper/runtime"
@@ -29,10 +28,8 @@ func run() error {
 
 	addr := getEnv("HTTP_ADDR", ":8080")
 	sampleRate := getFloatEnv("TRACE_SAMPLE_RATE", 1.0)
-	// NEW: Configure the local JSONL span log path for dapperd pickup.
 	traceLogPath := getEnv("TRACE_LOG_PATH", "data/traces/gateway.jsonl")
 
-	// NEW: Create and open the asynchronous span recording writer.
 	if err := os.MkdirAll(filepath.Dir(traceLogPath), 0755); err != nil {
 		return err
 	}
@@ -65,7 +62,6 @@ func run() error {
 		return err
 	}
 
-	// CHANGED: Construct the gateway handler with single return value and recording callback.
 	handler := gateway.NewHandler(tracer, onSpan)
 
 	server := &http.Server{

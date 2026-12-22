@@ -26,7 +26,6 @@ func TestCachePutAndGet(t *testing.T) {
 	server := NewServer(nil)
 	handler := server.Handler()
 
-	// NEW: Store a JSON value.
 	putReq := httptest.NewRequest(
 		http.MethodPut,
 		"/cache/products",
@@ -40,7 +39,6 @@ func TestCachePutAndGet(t *testing.T) {
 		t.Fatalf("expected status 204, got %d", putRec.Code)
 	}
 
-	// NEW: Retrieve the stored value.
 	getReq := httptest.NewRequest(http.MethodGet, "/cache/products", nil)
 	getRec := httptest.NewRecorder()
 

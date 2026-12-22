@@ -4,10 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"sync" // NEW: Synchronize span capture in root tracing test.
+	"sync"
 	"testing"
 
-	// NEW: Verify root span creation and header propagation through NewHandler.
 	"github.com/dexisback/dappper/internal/dapper/instrumentation"
 	dapperruntime "github.com/dexisback/dappper/internal/dapper/runtime"
 	"github.com/dexisback/dappper/internal/dapper/trace"
@@ -91,7 +90,6 @@ func TestGatewaySearchServiceUnavailable(t *testing.T) {
 	}
 }
 
-// NEW: Verify NewHandler starts a root span on untraced requests and propagates context to Search.
 func TestNewHandlerCreatesRootSpanAndPropagatesTrace(t *testing.T) {
 	var propagated trace.Context
 	var extractErr error

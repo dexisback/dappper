@@ -10,7 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv" // NEW: Parse sampling probabilities for /api/config metadata.
+	"strconv"
 	"syscall"
 	"time"
 
@@ -36,11 +36,9 @@ func run() error {
 
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
-		// CHANGED: Bind to loopback 127.0.0.1:8086 by default to keep the dashboard local and avoid Gateway (:8080).
 		addr = "127.0.0.1:8086"
 	}
 
-	// NEW: Read configured service endpoints and sampling rates surfaced on /api/config.
 	gatewayURL := envOrDefault("GATEWAY_URL", "http://localhost:8080")
 	runtimeRate := floatEnv("TRACE_SAMPLE_RATE", floatEnv("RUNTIME_SAMPLING_PROBABILITY", 1.0))
 	collectionRate := floatEnv("COLLECTOR_SAMPLE_RATE", floatEnv("COLLECTION_SAMPLING_PROBABILITY", 1.0))
@@ -80,7 +78,6 @@ func run() error {
 		return fmt.Errorf("initialize index service: %w", err)
 	}
 
-	// CHANGED: Wire local Gateway URL and system metadata into the UI handler.
 	handler, err := ui.NewHandler(
 		queryService,
 		indexService,
@@ -102,7 +99,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("initialize UI handler: %w", err)
 	}
-	defer handler.Close() // NEW: Stop any running workload job on shutdown.
+	defer handler.Close()
 
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)
@@ -154,7 +151,6 @@ func run() error {
 	return nil
 }
 
-// NEW: envOrDefault reads an environment variable with a fallback.
 func envOrDefault(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
@@ -162,7 +158,6 @@ func envOrDefault(key, fallback string) string {
 	return fallback
 }
 
-// NEW: floatEnv parses a floating-point environment variable for configuration display.
 func floatEnv(key string, fallback float64) float64 {
 	value := os.Getenv(key)
 	if value == "" {
