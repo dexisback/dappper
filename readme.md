@@ -67,3 +67,15 @@ curl http://localhost:8080/api/traces/12345
 
 # discover traces from a time range:
 curl "http://localhost:8080/api/traces?start=2026-12-22T10:00:00Z&end=2026-12-22T11:00:00Z&limit=50"
+
+
+
+---
+
+
+for dapperd/main.go : One limitation to remember: the daemon discovers log files at startup. Files created afterward won't automatically be discovered by this implementation.
+Solution : Before integration testing: Add periodic file discovery so newly created log files are picked up automatically.
+One additional concern: file rotation and truncation. We'll need to handle those too, otherwise offsets can become invalid.
+
+
+---
