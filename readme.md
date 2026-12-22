@@ -79,3 +79,6 @@ One additional concern: file rotation and truncation. We'll need to handle those
 
 
 ---
+
+
+One limitation for the loadgen we built (loadgen/main:)  this is a fixed-request-count load generator, not a constant requests-per-second generator.
