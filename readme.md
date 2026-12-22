@@ -82,3 +82,10 @@ One additional concern: file rotation and truncation. We'll need to handle those
 
 
 One limitation for the loadgen we built (loadgen/main:)  this is a fixed-request-count load generator, not a constant requests-per-second generator.
+
+---
+
+
+update: we fixed the file discovery live in daemon (by regularly polling and asking), but one issue still persists: one limitation for this pass: if a file is renamed during rotation, its unread tail can still be missed. We'll address draining renamed files separately rather than pretending path-based tracking solves that.
+
+---
