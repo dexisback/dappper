@@ -611,7 +611,6 @@ func TestServeUIContainsInteractiveVisualizerSections(t *testing.T) {
 		"Workload Generator",
 		"Trace Explorer",
 		"Distributed Trace Visualization",
-		"Dapper System Overview",
 		"/api/workload/search",
 		"/api/workload/start",
 		"/api/workload/stop",
@@ -619,6 +618,18 @@ func TestServeUIContainsInteractiveVisualizerSections(t *testing.T) {
 	} {
 		if !strings.Contains(body, needle) {
 			t.Errorf("expected HTML dashboard to contain %q", needle)
+		}
+	}
+
+	for _, unwanted := range []string{
+		"Distributed Tracing Playground",
+		"capabilitiesPanel",
+		"Not implemented",
+		"gatewayDot",
+		"refreshDot",
+	} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("expected HTML dashboard not to contain %q", unwanted)
 		}
 	}
 }

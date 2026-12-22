@@ -77,11 +77,6 @@
             color: var(--text);
         }
 
-        .brand-sub {
-            color: var(--text-muted);
-            font-size: 12px;
-        }
-
         .topbar-metrics {
             display: flex;
             flex-wrap: wrap;
@@ -102,18 +97,6 @@
             font-family: var(--mono);
             font-variant-numeric: tabular-nums;
         }
-
-        .dot {
-            width: 7px;
-            height: 7px;
-            border-radius: 50%;
-            background: var(--text-dim);
-        }
-
-        .dot.ok { background: var(--green); }
-        .dot.warn { background: var(--amber); }
-        .dot.err { background: var(--red); }
-        .dot.live { background: var(--text); box-shadow: 0 0 0 3px rgba(20, 20, 19, 0.12); }
 
         /* Generic panel & controls */
         .panel {
@@ -774,55 +757,6 @@
             word-break: break-all;
         }
 
-        /* Capabilities & System Overview */
-        .cap-grid {
-            display: grid;
-            grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.4fr);
-            gap: 16px;
-        }
-
-        .config-list {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-            gap: 8px;
-        }
-
-        .config-item {
-            padding: 8px 10px;
-            border-radius: 3px;
-            background: var(--bg-elevated);
-            border: 1px solid var(--border);
-        }
-
-        .cap-list {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 8px;
-        }
-
-        .cap-item {
-            padding: 9px 11px;
-            border-radius: 3px;
-            background: var(--bg-elevated);
-            border: 1px solid var(--border);
-        }
-
-        .cap-head {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            font-weight: 600;
-            font-size: 12px;
-            margin-bottom: 3px;
-            color: var(--text);
-        }
-
-        .cap-desc {
-            color: var(--text-muted);
-            font-size: 11px;
-        }
-
         .empty-state {
             padding: 28px 14px;
             text-align: center;
@@ -831,8 +765,7 @@
 
         @media (max-width: 1100px) {
             .workload-grid,
-            .workspace,
-            .cap-grid {
+            .workspace {
                 grid-template-columns: 1fr;
             }
             .trace-list {
@@ -852,23 +785,19 @@
         <header class="topbar">
             <div class="brand">
                 <h1>Dapper</h1>
-                <span class="brand-sub">Distributed Tracing Playground &amp; Explorer</span>
             </div>
             <div class="topbar-metrics">
-                <span class="pill" id="gatewayStatusPill"><span class="dot" id="gatewayDot"></span><span id="gatewayStatusText">Gateway: checking</span></span>
+                <span class="pill" id="gatewayStatusText">Gateway: --</span>
                 <span class="pill" id="runtimeSamplePill">Runtime sample: --</span>
                 <span class="pill" id="collectionSamplePill">Collector sample: --</span>
                 <span class="pill" id="traceCountPill">0 traces</span>
-                <span class="pill" id="refreshPill"><span class="dot live" id="refreshDot"></span><span id="refreshStatusText">Idle</span></span>
+                <span class="pill" id="refreshStatusText">Idle</span>
             </div>
         </header>
 
         <section class="panel" id="workloadPanel">
             <div class="panel-header">
-                <div>
-                    <h2 class="panel-title">Workload Generator</h2>
-                    <span class="panel-subtitle">Issues real HTTP requests through Gateway into the Dapper pipeline</span>
-                </div>
+                <h2 class="panel-title">Workload Generator</h2>
                 <div class="pill" id="workloadStatePill">Idle</div>
             </div>
 
@@ -876,7 +805,7 @@
                 <div>
                     <div class="form-row">
                         <div>
-                            <label for="wlQuery">Search query (comma-separated for rotating misses)</label>
+                            <label for="wlQuery">Search query</label>
                             <input id="wlQuery" type="text" value="keyboard" placeholder="keyboard">
                         </div>
                         <div>
@@ -894,19 +823,19 @@
                     </div>
 
                     <div class="btn-row">
-                        <button id="btnSingleSearch" type="button">Send Single Search</button>
+                        <button id="btnSingleSearch" type="button">Single search</button>
                         <button id="btnStartLoad" class="primary" type="button">Start Load</button>
                         <button id="btnStopLoad" class="danger" type="button" disabled>Stop Load</button>
                     </div>
 
                     <div class="presets-row">
-                        <span class="presets-label">Presets:</span>
-                        <button class="chip" type="button" data-preset="single">1. Single Search</button>
-                        <button class="chip" type="button" data-preset="repeated">2. Repeated (Cache Hits)</button>
-                        <button class="chip" type="button" data-preset="misses">3. Different Queries (Misses)</button>
-                        <button class="chip" type="button" data-preset="concurrent">4. Concurrent Burst</button>
-                        <button class="chip" type="button" data-preset="fuzzy">5. Fuzzy (Levenshtein)</button>
-                        <button class="chip" type="button" data-preset="sustained">6. Sustained Load</button>
+                        <span class="presets-label">Presets</span>
+                        <button class="chip" type="button" data-preset="single">Single</button>
+                        <button class="chip" type="button" data-preset="repeated">Cache hits</button>
+                        <button class="chip" type="button" data-preset="misses">Cache misses</button>
+                        <button class="chip" type="button" data-preset="concurrent">Concurrent</button>
+                        <button class="chip" type="button" data-preset="fuzzy">Fuzzy</button>
+                        <button class="chip" type="button" data-preset="sustained">Sustained</button>
                     </div>
                 </div>
 
@@ -937,7 +866,7 @@
                             <div class="stat-value live" id="statInFlight">0</div>
                         </div>
                     </div>
-                    <div class="workload-feedback" id="workloadFeedback">Ready to send requests to Gateway.</div>
+                    <div class="workload-feedback" id="workloadFeedback">Idle</div>
                 </div>
             </div>
         </section>
@@ -998,7 +927,7 @@
                 <div class="panel-header">
                     <div>
                         <h2 class="panel-title">Distributed Trace Visualization</h2>
-                        <span class="panel-subtitle" id="vizSubtitle">Select a trace to inspect its service tree, timeline waterfall, and merged RPC annotations</span>
+                        <span class="panel-subtitle" id="vizSubtitle"></span>
                     </div>
                     <div class="row-inline">
                         <button class="chip active" type="button" data-view="split">Tree + Waterfall</button>
@@ -1011,30 +940,11 @@
 
                 <div id="traceDetailContainer">
                     <div class="empty-state">
-                        No trace selected. Trigger a search above or select a trace from the explorer.
+                        No trace selected.
                     </div>
                 </div>
             </section>
         </div>
-
-        <section class="panel" id="capabilitiesPanel">
-            <div class="panel-header">
-                <div>
-                    <h2 class="panel-title">Dapper System Overview &amp; Capabilities</h2>
-                    <span class="panel-subtitle">Actual configuration and implemented paper components vs. omitted production features</span>
-                </div>
-            </div>
-            <div class="cap-grid">
-                <div>
-                    <label>Live Configuration (from GET /api/config)</label>
-                    <div class="config-list" id="configGrid"></div>
-                </div>
-                <div>
-                    <label>Capabilities</label>
-                    <div class="cap-list" id="capabilitiesGrid"></div>
-                </div>
-            </div>
-        </section>
     </div>
 
     <script>
@@ -1060,12 +970,10 @@
 
             // DOM refs
             const el = {
-                gatewayDot: document.getElementById("gatewayDot"),
                 gatewayStatusText: document.getElementById("gatewayStatusText"),
                 runtimeSamplePill: document.getElementById("runtimeSamplePill"),
                 collectionSamplePill: document.getElementById("collectionSamplePill"),
                 traceCountPill: document.getElementById("traceCountPill"),
-                refreshDot: document.getElementById("refreshDot"),
                 refreshStatusText: document.getElementById("refreshStatusText"),
                 workloadStatePill: document.getElementById("workloadStatePill"),
                 wlQuery: document.getElementById("wlQuery"),
@@ -1094,9 +1002,7 @@
                 vizSubtitle: document.getElementById("vizSubtitle"),
                 traceDetailContainer: document.getElementById("traceDetailContainer"),
                 btnExpandAll: document.getElementById("btnExpandAll"),
-                btnCollapseAll: document.getElementById("btnCollapseAll"),
-                configGrid: document.getElementById("configGrid"),
-                capabilitiesGrid: document.getElementById("capabilitiesGrid")
+                btnCollapseAll: document.getElementById("btnCollapseAll")
             };
 
             // Preserve 64-bit uint64 TraceID/SpanID/ParentID values before IEEE-754 JSON.parse precision loss.
@@ -1188,70 +1094,15 @@
                 return new Date(ms).toLocaleString();
             }
 
-            // Config & capabilities
             async function loadConfig() {
                 try {
                     const cfg = await fetchDapperJSON("/api/config");
                     state.gatewayURL = cfg.gateway_url || state.gatewayURL;
-                    el.gatewayDot.className = "dot ok";
                     el.gatewayStatusText.textContent = `Gateway: ${state.gatewayURL}`;
                     el.runtimeSamplePill.textContent = `Runtime sample: ${Math.round((cfg.runtime_sample_rate ?? 1) * 100)}%`;
                     el.collectionSamplePill.textContent = `Collector sample: ${Math.round((cfg.collection_sample_rate ?? 1) * 100)}%`;
-                    renderConfigAndCapabilities(cfg);
                 } catch (err) {
-                    el.gatewayDot.className = "dot err";
                     el.gatewayStatusText.textContent = `Config error: ${err.message}`;
-                }
-            }
-
-            function renderConfigAndCapabilities(cfg) {
-                el.configGrid.replaceChildren();
-                const items = [
-                    ["Query UI", cfg.query_addr],
-                    ["Gateway", cfg.gateway_url],
-                    ["Collector", cfg.collector_url],
-                    ["Search", cfg.search_url],
-                    ["Cache", cfg.cache_url],
-                    ["Catalog", cfg.catalog_url],
-                    ["Inventory", cfg.inventory_url],
-                    ["Trace Logs", cfg.trace_dir],
-                    ["SQLite DB", cfg.database_path],
-                    ["Runtime Sample Rate", String(cfg.runtime_sample_rate)],
-                    ["Collection Sample Rate", String(cfg.collection_sample_rate)]
-                ];
-                for (const [label, value] of items) {
-                    const box = document.createElement("div");
-                    box.className = "config-item";
-                    const k = document.createElement("div");
-                    k.className = "summary-k";
-                    k.textContent = label;
-                    const v = document.createElement("div");
-                    v.className = "summary-v";
-                    v.textContent = value || "—";
-                    box.append(k, v);
-                    el.configGrid.appendChild(box);
-                }
-
-                el.capabilitiesGrid.replaceChildren();
-                for (const cap of cfg.capabilities || []) {
-                    const card = document.createElement("div");
-                    card.className = "cap-item";
-                    const head = document.createElement("div");
-                    head.className = "cap-head";
-
-                    const name = document.createElement("span");
-                    name.textContent = cap.name;
-
-                    const badge = document.createElement("span");
-                    badge.className = `tag ${cap.implemented ? "merged" : "partial"}`;
-                    badge.textContent = cap.implemented ? "Implemented" : "Not implemented";
-
-                    head.append(name, badge);
-                    const desc = document.createElement("div");
-                    desc.className = "cap-desc";
-                    desc.textContent = cap.details;
-                    card.append(head, desc);
-                    el.capabilitiesGrid.appendChild(card);
                 }
             }
 
@@ -1285,10 +1136,8 @@
                     el.workloadStatePill.textContent = snap.sustained
                         ? `Running sustained (${snap.mode})`
                         : `Running (${snap.sent}/${snap.target_requests})`;
-                    el.gatewayDot.className = "dot live";
                 } else if (snap.job_id > 0) {
                     el.workloadStatePill.textContent = `Finished (${snap.mode})`;
-                    el.gatewayDot.className = snap.failed > 0 && snap.succeeded === 0 ? "dot err" : "dot ok";
                 } else {
                     el.workloadStatePill.textContent = "Idle";
                 }
@@ -1328,7 +1177,6 @@
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ query })
                     });
-                    el.gatewayDot.className = "dot ok";
                     const countText = typeof res.result_count === "number" ? `${res.result_count} items` : "response ok";
                     const previewLine = res.body_preview ? `\n${res.body_preview}` : "";
                     setFeedback(
@@ -1337,7 +1185,6 @@
                     );
                     schedulePostWorkloadTraceRefresh();
                 } catch (err) {
-                    el.gatewayDot.className = "dot err";
                     const detail = (err.data && err.data.error) ? err.data.error : err.message;
                     setFeedback(`Single search failed: ${detail}`, true);
                 } finally {
@@ -1515,7 +1362,6 @@
                 const limit = Number(el.limitInput.value);
 
                 if (!startVal || !endVal || !Number.isInteger(limit) || limit <= 0) {
-                    el.refreshDot.className = "dot err";
                     el.refreshStatusText.textContent = "Invalid time/limit";
                     return;
                 }
@@ -1532,7 +1378,6 @@
                     applyTraceFilter();
 
                     el.traceCountPill.textContent = `${state.traces.length} trace${state.traces.length === 1 ? "" : "s"}`;
-                    el.refreshDot.className = el.autoRefreshToggle.checked ? "dot live" : "dot ok";
                     el.refreshStatusText.textContent = `Synced ${new Date().toLocaleTimeString([], { hour12: false })}`;
 
                     if (state.selectedTraceID) {
@@ -1546,7 +1391,6 @@
                         }
                     }
                 } catch (err) {
-                    el.refreshDot.className = "dot err";
                     el.refreshStatusText.textContent = `Refresh error: ${err.message}`;
                 }
             }
@@ -1570,8 +1414,8 @@
                     const empty = document.createElement("div");
                     empty.className = "empty-state";
                     empty.textContent = state.traces.length === 0
-                        ? "No traces in this time window. Trigger a search above and wait ~1s for dapperd."
-                        : "No loaded traces match that Trace ID filter. Click Lookup to query storage directly.";
+                        ? "No traces in window."
+                        : "No matching Trace ID. Click Lookup to query storage.";
                     el.traceList.appendChild(empty);
                     return;
                 }
